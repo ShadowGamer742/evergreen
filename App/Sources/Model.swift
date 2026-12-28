@@ -124,6 +124,7 @@ final class Model: ObservableObject {
     // MARK: Tunnel
 
     private func startTunnel() {
+        if demo { return }
         do { try engine.startLoopback() } catch { alert = describe(error) }
     }
 

@@ -77,17 +77,19 @@ jobs:
             ARCHS=$A ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
       - name: Take screenshots
         run: |
+          set +e
+          mkdir -p shots; exec > >(tee shots/log.txt) 2>&1
           ID=$(xcrun simctl list devices available -j | python3 -c "
           import sys, json
           d = json.load(sys.stdin)['devices']
           print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" App/build/dd/Build/Products/Debug-iphonesimulator/Evergreen.app
-          mkdir shots
           shot() {
             NAME=$1; shift
             xcrun simctl terminate "$ID" app.evergreen.Evergreen 2>/dev/null || true
-            xcrun simctl launch "$ID" app.evergreen.Evergreen "$@"; sleep 9
+            xcrun simctl launch "$ID" app.evergreen.Evergreen "$@"; echo "$NAME launch: $?"; sleep 9
+            xcrun simctl spawn "$ID" launchctl list | grep app.evergreen || echo "$NAME: NOT RUNNING"
             xcrun simctl io "$ID" screenshot --type=png "shots/$NAME.png"
           }
           shot warmup -demo full -tab apps; sleep 15
@@ -100,7 +102,8 @@ jobs:
           shot settings -demo full -tab settings
           xcrun simctl terminate "$ID" app.evergreen.Evergreen; sleep 2
           xcrun simctl io "$ID" screenshot --type=png shots/home.png
-          rm shots/warmup.png; zip -qr shots.zip shots
+          cp ~/Library/Logs/DiagnosticReports/Evergreen* shots/ 2>/dev/null
+          sleep 1; zip -qr shots.zip shots; exit 0
       - name: Publish the screenshots
         env:
           GH_TOKEN: ${{ github.token }}
