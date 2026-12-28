@@ -111,3 +111,5 @@ jobs:
           TAG="screens-${{ github.run_number }}"
           gh release create "$TAG" --prerelease --title "Screenshots ${{ github.run_number }}" --notes "Sample data." || true
           gh release upload "$TAG" shots.zip --clobber
+      - name: Fail if the app didn't stay open
+        run: "! grep -q 'NOT RUNNING' shots/log.txt"

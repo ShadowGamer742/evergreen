@@ -25,8 +25,7 @@ Open Shadow > Setup and go top to bottom: WireGuard tunnel, pairing, Apple ID, d
 ## Layout
 `core/` engine (Rust) · `App/` iPhone app (SwiftUI) · `vendor/isideload/` Apple sign-in and signing
 
-Rebuild `App/Bridge` and `App/FFI` after changing the engine's exported functions:
-`cargo run --features bindgen --bin uniffi-bindgen -- generate --library target/debug/libevergreen_core.so --language swift --out-dir out`
+Run `core/bridge.sh` after changing the engine's exported functions, even just their comments. The app won't open if the two don't match.
 
 ## Credits
 isideload (MIT, nab138, two changes: sign-in requests carry the app's name, and the serial number from its 1.0.1), idevice (MIT, jkcoxson), boringtun (BSD-3-Clause, Cloudflare), UniFFI (MPL-2.0, Mozilla). Shadow's own code is MIT.

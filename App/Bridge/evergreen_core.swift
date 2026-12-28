@@ -662,7 +662,7 @@ public protocol EngineProtocol: AnyObject, Sendable {
     func loopbackWorks()  -> Bool
     
     /**
-     * Waits for Settings > Privacy & Security > Developer Mode > Pair with Evergreen.
+     * Waits for Settings > Privacy & Security > Developer Mode > Pair with Shadow.
      */
     func pair(host: Host) throws 
     
@@ -697,7 +697,7 @@ public protocol EngineProtocol: AnyObject, Sendable {
     func stopPairing() 
     
     /**
-     * Contents of Evergreen.conf for the WireGuard app.
+     * Contents of Shadow.conf for the WireGuard app.
      */
     func wireguardConfig() throws  -> String
     
@@ -809,7 +809,7 @@ open func loopbackWorks() -> Bool  {
 }
     
     /**
-     * Waits for Settings > Privacy & Security > Developer Mode > Pair with Evergreen.
+     * Waits for Settings > Privacy & Security > Developer Mode > Pair with Shadow.
      */
 open func pair(host: Host)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -901,7 +901,7 @@ open func stopPairing()  {try! rustCall() {
 }
     
     /**
-     * Contents of Evergreen.conf for the WireGuard app.
+     * Contents of Shadow.conf for the WireGuard app.
      */
 open func wireguardConfig()throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2386,7 +2386,7 @@ fileprivate struct FfiConverterSequenceTypeTxtRecord: FfiConverterRustBuffer {
     }
 }
 /**
- * Reads Evergreen's own embedded.mobileprovision so it can refresh itself.
+ * Reads Shadow's own embedded.mobileprovision so it can refresh itself.
  */
 public func readOwnProfile(path: String, bundleId: String, name: String, version: String) -> InstalledApp?  {
     return try!  FfiConverterOptionTypeInstalledApp.lift(try! rustCall() {
@@ -2415,7 +2415,7 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_evergreen_core_checksum_func_read_own_profile() != 32093) {
+    if (uniffi_evergreen_core_checksum_func_read_own_profile() != 30968) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_evergreen_core_checksum_method_engine_export_certificate() != 38345) {
@@ -2430,7 +2430,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_evergreen_core_checksum_method_engine_loopback_works() != 26516) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_evergreen_core_checksum_method_engine_pair() != 47287) {
+    if (uniffi_evergreen_core_checksum_method_engine_pair() != 15772) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_evergreen_core_checksum_method_engine_refresh() != 1222) {
@@ -2454,7 +2454,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_evergreen_core_checksum_method_engine_stop_pairing() != 26730) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_evergreen_core_checksum_method_engine_wireguard_config() != 32258) {
+    if (uniffi_evergreen_core_checksum_method_engine_wireguard_config() != 21458) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_evergreen_core_checksum_method_host_status() != 62677) {
