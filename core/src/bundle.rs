@@ -47,16 +47,6 @@ pub fn text(info: &Dictionary, keys: &[&str]) -> String {
         .to_string()
 }
 
-pub fn extension_ids(app: &Path) -> Vec<String> {
-    let Ok(dir) = std::fs::read_dir(app.join("PlugIns")) else { return vec![] };
-    dir.flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "appex"))
-        .filter_map(|e| info(&e.path()))
-        .map(|i| text(&i, &["CFBundleIdentifier"]))
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
 /// The app's largest loose icon file, if it ships one.
 pub fn icon(app: &Path, info: &Dictionary) -> Option<Vec<u8>> {
     let names: Vec<&str> = info

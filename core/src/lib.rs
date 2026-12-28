@@ -27,7 +27,8 @@ use isideload::{
         teams::DeveloperTeam,
     },
     sideload::{
-        SideloaderBuilder, TeamSelection, builder::MaxCertsBehavior,
+        SideloaderBuilder, TeamSelection,
+        builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior},
         cert_identity::CertificateIdentity, install::install_app_rsd, sideloader::Sideloader,
     },
     util::{
@@ -63,6 +64,18 @@ impl From<Report> for CoreError {
     }
 }
 
+const NO_APP_IDS: &str = "Not enough available app IDs";
+
+/// `dates`: when each app ID expires, like 2026-12-31T09:00:00Z.
+fn out_of_ids(mut dates: Vec<String>) -> String {
+    dates.sort();
+    let next = dates.first().and_then(|d| d.get(..10)).map_or(
+        "Try again in a few days.".to_string(),
+        |day| format!("The next one frees up on {day}."),
+    );
+    format!("You've used all 10 app IDs Apple gives free accounts each week. {next} Apps you've installed before can still be updated.")
+}
+
 /// Puts Apple's more common errors into words.
 fn explain(raw: &str) -> String {
     let known = [
@@ -70,7 +83,7 @@ fn explain(raw: &str) -> String {
         ("-20970", "Apple turned the sign-in down (error -20970). Check the email for typos."),
         ("-20101", "Wrong Apple ID or password."),
         ("-22406", "Wrong Apple ID or password, or Apple is limiting sign-ins. Wait a while before trying again."),
-        ("Not enough available app IDs", "You've used up the 10 app IDs Apple gives free accounts each week. Try again in a few days."),
+        (NO_APP_IDS, "You've used up the 10 app IDs Apple gives free accounts each week. Try again in a few days."),
     ];
     match known.iter().find(|(code, _)| raw.contains(code)) {
         Some((_, text)) => text.to_string(),
@@ -405,6 +418,8 @@ impl Engine {
             } else {
                 MaxCertsBehavior::Error
             })
+            // Add-ons share the main app's ID: free accounts only get 10 a week.
+            .extensions_behavior(ExtensionsBehaviorSelection::Fixed(ExtensionsBehavior::ReuseMain))
             .storage(Box::new(self.store.clone()))
             .machine_name(MACHINE.into())
             .build();
@@ -450,10 +465,26 @@ impl Engine {
                 screen.progress(f as f64 * 0.5);
                 std::future::ready(())
             };
-            let (app, _) = session
+            let signed = session
                 .loader
                 .sign_app(PathBuf::from(&ipa_path), Some(team.clone()), false, Some(progress), None, Some(&udid))
-                .await?;
+                .await;
+            let app = match signed {
+                Ok((app, _)) => app,
+                Err(e) if e.to_string().contains(NO_APP_IDS) => {
+                    let dates = match session.loader.get_dev_session().list_app_ids(&team, None).await {
+                        Ok(ids) => ids
+                            .app_ids
+                            .iter()
+                            .filter_map(|a| a.expiration_date.as_ref())
+                            .map(|d| d.to_xml_format())
+                            .collect(),
+                        Err(_) => vec![],
+                    };
+                    return Err(CoreError::new(out_of_ids(dates)));
+                }
+                Err(e) => return Err(e.into()),
+            };
             let result = self.upload(&app, session, &team, &mut pairing, &host).await;
             let _ = std::fs::remove_dir_all(extraction_root(&app));
             result
@@ -612,7 +643,8 @@ impl Engine {
             name: bundle::text(&info, &["CFBundleDisplayName", "CFBundleName"]),
             version: bundle::text(&info, &["CFBundleShortVersionString", "CFBundleVersion"]),
             bundle_id: bundle::text(&info, &["CFBundleIdentifier"]),
-            extension_ids: bundle::extension_ids(app),
+            // They use the main app's profile, so there's nothing extra to refresh.
+            extension_ids: vec![],
             cert_hashes: vec![bundle::cert_hash(&der)],
             expires: bundle::profile_expiry(&profile)
                 .ok_or_else(|| CoreError::new("The signed app's profile has no end date."))?,
@@ -642,5 +674,8 @@ mod tests {
     fn explains_known_errors() {
         assert!(super::explain("Auth error -29004: x").contains("Reset sign-in data"));
         assert_eq!(super::explain(" other "), "other");
+        let soonest = super::out_of_ids(vec!["2027-01-02T00:00:00Z".into(), "2026-12-31T09:00:00Z".into()]);
+        assert!(soonest.contains("on 2026-12-31."));
+        assert!(super::out_of_ids(vec![]).contains("few days"));
     }
 }
