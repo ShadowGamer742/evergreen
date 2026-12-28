@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26, macos-26-intel]
+        mac: [macos-26, macos-latest]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest, macos-26, xcode-27, macos-26-intel]
+        mac: [macos-latest, macos-26]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
@@ -56,35 +56,8 @@ jobs:
           rustup update stable --no-self-update; brew install xcodegen
           container/build.sh sim 2>&1 | tee logs/sim.txt
       - name: Open every tab
-        run: |
-          set +e
-          mkdir -p shots; exec > >(tee shots/log.txt) 2>&1
-          APP=out/sim/LiveContainer.app; BID=com.kdt.livecontainer
-          codesign -f -s - --deep "$APP"
-          BID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist"); echo "id $BID"
-          ID=$(xcrun simctl list devices available -j | python3 -c "
-          import sys, json
-          d = json.load(sys.stdin)['devices']
-          print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
-          xcrun simctl install "$ID" "$APP"; echo "install: $?"
-          shot() {
-            NAME=$1; shift
-            xcrun simctl terminate "$ID" $BID 2>/dev/null
-            xcrun simctl launch "$ID" $BID "$@"; echo "$NAME launch: $?"; sleep 9
-            xcrun simctl terminate "$ID" nothing 2>/dev/null
-            xcrun simctl spawn "$ID" launchctl list | grep -q "$BID" && echo "$NAME: running" || echo "$NAME: NOT RUNNING"
-            xcrun simctl io "$ID" screenshot --type=png "shots/$NAME.png"
-          }
-          shot warmup -demo full; sleep 15
-          shot shadow -demo full -LCStartupTab shadow
-          shot library -demo full -LCStartupTab apps
-          shot setup -demo full -LCStartupTab setup
-          shot settings -demo full -LCStartupTab settings
-          shot new -demo empty -LCStartupTab shadow
-          xcrun simctl spawn "$ID" log show --last 5m --predicate 'process == "LiveContainer"' --style compact 2>/dev/null | grep -i "shadow\]\|fatal\|exception\|dlopen" | tail -40
-          cp ~/Library/Logs/DiagnosticReports/LiveContainer* shots/ 2>/dev/null
-          sleep 1; exit 0
+        timeout-minutes: 20
+        run: container/shots.sh
       - name: Publish
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
