@@ -6,7 +6,12 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple silicon Macs are often busy, so ask for an Intel one too.
+        mac: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -38,4 +43,8 @@ jobs:
       - name: Publish it under Releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}" Evergreen.ipa --title "Evergreen build ${{ github.run_number }}" --notes "Unsigned IPA. Install it with SideInstaller or SideStore."
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" --title "Evergreen build ${{ github.run_number }}" \
+            --notes "Unsigned IPA. Install it with SideInstaller or SideStore." || true
+          gh release upload "$TAG" Evergreen.ipa --clobber
