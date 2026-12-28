@@ -1,0 +1,39 @@
+[package]
+name = "evergreen_core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+name = "evergreen_core"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+uniffi = "0.33.0"
+isideload = { path = "../vendor/isideload", default-features = false, features = ["install", "tokio-mt"] }
+idevice = { version = "0.1.68", default-features = false, features = ["ring", "afc", "installation_proxy", "misagent", "remote_pairing", "rsd", "tcp", "tunnel_tcp_stack"] }
+boringtun = "0.7.1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "macros"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rootcause = "0.13"
+plist = "1"
+base64 = "0.22"
+rand = "0.8"
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "2"
+x509-cert = "0.2.5"
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+strip = "debuginfo"

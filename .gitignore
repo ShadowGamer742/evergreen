@@ -1,0 +1,3 @@
+core/target/
+App/build/
+App/*.xcodeproj
