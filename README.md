@@ -2,7 +2,7 @@
 
 Installs IPAs on your own iPhone and refreshes them before the 7 days run out. iOS 27, no computer.
 
-**Status: 0.1, never run on a real iPhone.** The engine is compiled and its tunnel is tested on Linux. The iOS build, pairing, Apple sign-in and installs are untested.
+**Status: 0.2, early.** Setup and sign-in have worked on one iPhone. The LiveContainer handover is new and untested on a device.
 
 ## Build it from your phone
 1. On github.com make a new **public** repository (Mac builds are free there).
@@ -19,6 +19,7 @@ Open Evergreen > Setup and go top to bottom: WireGuard tunnel, pairing, Apple ID
 - **Pairing:** iOS 27 pairs the phone with itself.
 - **Install:** signs the IPA with your Apple ID's free certificate and uploads it through the tunnel.
 - **Refresh:** installs a new 7-day profile. Reinstalls from the saved IPA only when that isn't enough.
+- **Unlimited apps:** installs [LiveContainer](https://github.com/LiveContainer/LiveContainer) (AGPL-3.0, downloaded from its own releases) and hands it your signing certificate, on the phone only.
 
 ## Limits
 - Free Apple IDs: 3 apps including Evergreen, 10 app IDs a week, 7 days each.

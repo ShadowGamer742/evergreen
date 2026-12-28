@@ -338,6 +338,11 @@ void uniffi_evergreen_core_fn_free_engine(uint64_t handle, RustCallStatus *_Nonn
 uint64_t uniffi_evergreen_core_fn_constructor_engine_new(uint64_t store, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_FN_METHOD_ENGINE_EXPORT_CERTIFICATE
+#define UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_FN_METHOD_ENGINE_EXPORT_CERTIFICATE
+RustBuffer uniffi_evergreen_core_fn_method_engine_export_certificate(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_FN_METHOD_ENGINE_INSTALL
 #define UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_FN_METHOD_ENGINE_INSTALL
 RustBuffer uniffi_evergreen_core_fn_method_engine_install(uint64_t ptr, RustBuffer ipa_path, uint64_t host, RustCallStatus *_Nonnull out_status
@@ -736,6 +741,12 @@ void ffi_evergreen_core_rust_future_complete_void(uint64_t handle, RustCallStatu
 #ifndef UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_CHECKSUM_FUNC_READ_OWN_PROFILE
 #define UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_CHECKSUM_FUNC_READ_OWN_PROFILE
 uint16_t uniffi_evergreen_core_checksum_func_read_own_profile(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_CHECKSUM_METHOD_ENGINE_EXPORT_CERTIFICATE
+#define UNIFFI_FFIDEF_UNIFFI_EVERGREEN_CORE_CHECKSUM_METHOD_ENGINE_EXPORT_CERTIFICATE
+uint16_t uniffi_evergreen_core_checksum_method_engine_export_certificate(void
     
 );
 #endif

@@ -648,6 +648,11 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 public protocol EngineProtocol: AnyObject, Sendable {
     
     /**
+     * For LiveContainer, which signs the apps inside it itself.
+     */
+    func exportCertificate() throws  -> CertificateFile
+    
+    /**
      * Signs and installs an IPA.
      */
     func install(ipaPath: String, host: Host) throws  -> InstalledApp
@@ -758,6 +763,18 @@ public convenience init(store: SecureStore) {
 
     
 
+    
+    /**
+     * For LiveContainer, which signs the apps inside it itself.
+     */
+open func exportCertificate()throws  -> CertificateFile  {
+    return try  FfiConverterTypeCertificateFile_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_evergreen_core_fn_method_engine_export_certificate(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
     
     /**
      * Signs and installs an IPA.
@@ -1607,6 +1624,63 @@ public func FfiConverterTypeSecureStore_lift(_ handle: UInt64) throws -> SecureS
 
 
 
+/**
+ * Your signing certificate and key, locked with a one-time password.
+ */
+public struct CertificateFile: Equatable, Hashable {
+    public var p12: Data
+    public var password: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(p12: Data, password: String) {
+        self.p12 = p12
+        self.password = password
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CertificateFile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCertificateFile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CertificateFile {
+        return
+            try CertificateFile(
+                p12: FfiConverterData.read(from: &buf), 
+                password: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CertificateFile, into buf: inout [UInt8]) {
+        FfiConverterData.write(value.p12, into: &buf)
+        FfiConverterString.write(value.password, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCertificateFile_lift(_ buf: RustBuffer) throws -> CertificateFile {
+    return try FfiConverterTypeCertificateFile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCertificateFile_lower(_ value: CertificateFile) -> RustBuffer {
+    return FfiConverterTypeCertificateFile.lower(value)
+}
+
+
 public struct InstalledApp: Equatable, Hashable {
     public var name: String
     public var version: String
@@ -2342,6 +2416,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.contractVersionMismatch
     }
     if (uniffi_evergreen_core_checksum_func_read_own_profile() != 32093) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_evergreen_core_checksum_method_engine_export_certificate() != 38345) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_evergreen_core_checksum_method_engine_install() != 59794) {

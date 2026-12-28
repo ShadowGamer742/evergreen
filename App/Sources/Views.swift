@@ -59,6 +59,7 @@ struct AppsView: View {
                         HelpText("Free Apple IDs allow 3 sideloaded apps, and Evergreen is one of them. Don't delete an expired app: refresh it and your data stays.")
                     }
                 }
+                LiveContainerSection()
             }
             .navigationTitle("Evergreen")
             .toolbar {
@@ -70,6 +71,38 @@ struct AppsView: View {
             .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data]) { result in
                 if case .success(let url) = result { Task { await model.install(url) } }
             }
+        }
+    }
+}
+
+/// Runs any number of apps inside one of the 3 free slots.
+struct LiveContainerSection: View {
+    @EnvironmentObject var model: Model
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Section {
+            Text("Unlimited apps").font(.headline).foregroundStyle(Color.primary)
+            if model.liveContainer == nil {
+                HelpText("LiveContainer runs apps inside itself, so they don't count toward the 3-app limit. It uses one slot.")
+                if !model.busy {
+                    Button("Install LiveContainer") { Task { await model.installLiveContainer() } }
+                }
+            } else {
+                HelpText("1. Open LiveContainer once, then come back here.")
+                HelpText("2. Send it your certificate so it can sign the apps inside it.")
+                if !model.busy {
+                    Button("Send certificate to LiveContainer") { Task { await send() } }
+                }
+                HelpText("3. In LiveContainer, tap + and add your IPAs there instead of here.")
+            }
+        }
+    }
+
+    private func send() async {
+        guard let link = await model.liveContainerCertificateLink() else { return }
+        openURL(link) { opened in
+            if !opened { model.alert = "Couldn't open LiveContainer. Open it once from your Home Screen, then try again." }
         }
     }
 }

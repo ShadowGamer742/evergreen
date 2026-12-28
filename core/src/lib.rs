@@ -131,6 +131,13 @@ pub struct InstalledApp {
     pub icon: Option<Vec<u8>>,
 }
 
+/// Your signing certificate and key, locked with a one-time password.
+#[derive(uniffi::Record)]
+pub struct CertificateFile {
+    pub p12: Vec<u8>,
+    pub password: String,
+}
+
 #[derive(uniffi::Record)]
 pub struct RefreshItem {
     pub bundle_id: String,
@@ -453,6 +460,27 @@ impl Engine {
         })
     }
 
+    /// For LiveContainer, which signs the apps inside it itself.
+    pub fn export_certificate(&self) -> Result<CertificateFile, CoreError> {
+        self.run(|| async {
+            let mut slot = self.session.lock().await;
+            let session = slot.as_mut().ok_or_else(|| CoreError::new("Sign in first."))?;
+            let team = session.loader.get_team().await?;
+            let identity = CertificateIdentity::retrieve(
+                MACHINE,
+                &session.email,
+                session.loader.get_dev_session(),
+                &team,
+                &self.store,
+                &MaxCertsBehavior::<MaxCertsCallbackBox>::Error,
+            )
+            .await?;
+            let password = hex::encode(rand::random::<[u8; 16]>());
+            let p12 = identity.as_p12(&password).await?;
+            Ok(CertificateFile { p12, password })
+        })
+    }
+
     /// Gives apps another 7 days by installing new profiles. No IPA needed.
     pub fn refresh(&self, items: Vec<RefreshItem>, host: Arc<dyn Host>) -> Result<Vec<RefreshOutcome>, CoreError> {
         self.run(|| async {
@@ -606,4 +634,13 @@ pub fn read_own_profile(path: String, bundle_id: String, name: String, version: 
         expires: bundle::profile_expiry(&profile)?,
         icon: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn explains_known_errors() {
+        assert!(super::explain("Auth error -29004: x").contains("Reset sign-in data"));
+        assert_eq!(super::explain(" other "), "other");
+    }
 }

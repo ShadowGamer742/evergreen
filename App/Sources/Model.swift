@@ -263,6 +263,50 @@ final class Model: ObservableObject {
         scheduleReminder()
     }
 
+    // MARK: LiveContainer
+
+    static let liveContainerIPA = URL(string: "https://github.com/LiveContainer/LiveContainer/releases/latest/download/LiveContainer.ipa")!
+
+    var liveContainer: TrackedApp? { apps.first { $0.id.hasPrefix("com.kdt.livecontainer") } }
+
+    func installLiveContainer() async {
+        await run {
+            self.status = "Downloading LiveContainer…"
+            let (temp, response) = try await URLSession.shared.download(from: Self.liveContainerIPA)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw PlainError(text: "Couldn't download LiveContainer from GitHub. Try again in a bit.")
+            }
+            let file = try self.library.keepIPA(from: temp)
+            do {
+                try await self.signIn(interactive: true)
+                try await self.installSaved(file)
+            } catch {
+                self.library.deleteIPA(file)
+                throw error
+            }
+        }
+        scheduleReminder()
+    }
+
+    /// The link LiveContainer accepts a signing certificate through.
+    func liveContainerCertificateLink() async -> URL? {
+        var link: URL?
+        await run {
+            try await self.signIn(interactive: true)
+            self.status = "Getting your certificate…"
+            let file = try await self.work { try $0.exportCertificate() }
+            link = Self.certificateLink(p12: file.p12, password: file.password)
+        }
+        return link
+    }
+
+    nonisolated static func certificateLink(p12: Data, password: String) -> URL? {
+        // Base64 has + / and =, which all need escaping inside a link.
+        guard let cert = p12.base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        return URL(string: "livecontainer://certificate?cert=\(cert)&password=\(password)")
+    }
+
     private func installSaved(_ file: String) async throws {
         let host = ScreenHost(self, interactive: true)
         let path = library.path(file).path
