@@ -225,6 +225,11 @@ impl GrandSlam {
             "X-Apple-App-Info",
             HeaderValue::from_static("com.apple.gs.xcode.auth"),
         );
+        // From upstream 629759e: sign-ins with no serial number get error -29004.
+        headers.insert(
+            "X-Apple-I-SRL-NO",
+            HeaderValue::from_static("C02000000000"),
+        );
         headers.insert(
             reqwest::header::CONNECTION,
             HeaderValue::from_static("close"),

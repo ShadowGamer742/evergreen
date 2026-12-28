@@ -66,7 +66,7 @@ impl From<Report> for CoreError {
 /// Puts Apple's more common errors into words.
 fn explain(raw: &str) -> String {
     let known = [
-        ("-29004", "Apple refused this sign-in before checking your password (error -29004). This is happening to many sideloading apps right now. It isn't your password."),
+        ("-29004", "Apple turned down this sign-in before checking your password (error -29004). Tap Reset sign-in data in Settings and try once more. If it comes back, wait a day."),
         ("-20970", "Apple turned the sign-in down (error -20970). Check the email for typos."),
         ("-20101", "Wrong Apple ID or password."),
         ("-22406", "Wrong Apple ID or password, or Apple is limiting sign-ins. Wait a while before trying again."),

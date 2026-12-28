@@ -23,7 +23,7 @@ Open Evergreen > Setup and go top to bottom: WireGuard tunnel, pairing, Apple ID
 ## Limits
 - Free Apple IDs: 3 apps including Evergreen, 10 app IDs a week, 7 days each.
 - Refreshing needs Wi-Fi, WireGuard on, and the phone unlocked once since restart.
-- Since late December 2026 Apple refuses many new sideloading sign-ins with error -29004. Evergreen reports this and doesn't try to get around it.
+- Since late December 2026 Apple refuses sign-ins that carry no serial number (error -29004). Evergreen sends the placeholder C02000000000, as isideload does. It doesn't retry with new identities.
 
 ## Layout
 `core/` engine (Rust) · `App/` iPhone app (SwiftUI) · `vendor/isideload/` Apple sign-in and signing
@@ -32,4 +32,4 @@ Rebuild `App/Bridge` and `App/FFI` after changing the engine's exported function
 `cargo run --features bindgen --bin uniffi-bindgen -- generate --library target/debug/libevergreen_core.so --language swift --out-dir out`
 
 ## Credits
-isideload (MIT, nab138, one change: sign-in requests carry the app's name), idevice (MIT, jkcoxson), boringtun (BSD-3-Clause, Cloudflare), UniFFI (MPL-2.0, Mozilla). Evergreen's own code is MIT.
+isideload (MIT, nab138, two changes: sign-in requests carry the app's name, and the serial number from its 1.0.1), idevice (MIT, jkcoxson), boringtun (BSD-3-Clause, Cloudflare), UniFFI (MPL-2.0, Mozilla). Evergreen's own code is MIT.
