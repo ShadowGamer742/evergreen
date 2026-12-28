@@ -36,9 +36,17 @@ struct AppsView: View {
                 if !model.ready {
                     Section {
                         Label("Finish Setup before installing or refreshing.", systemImage: "exclamationmark.circle")
+                            .foregroundStyle(Color.primary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if model.busy || !model.apps.isEmpty {
+                    Section { ActionBar() }
+                }
                 Section {
+                    if model.apps.isEmpty {
+                        HelpText("No apps yet. Tap + and pick an IPA from Files.")
+                    }
                     ForEach(model.apps) { app in
                         AppRow(app: app)
                             .swipeActions {
@@ -47,16 +55,9 @@ struct AppsView: View {
                                 }
                             }
                     }
-                } footer: {
                     if !model.apps.isEmpty {
-                        Text("Free Apple IDs allow 3 sideloaded apps, and Evergreen is one of them. Don't delete an expired app: refresh it and your data stays.")
+                        HelpText("Free Apple IDs allow 3 sideloaded apps, and Evergreen is one of them. Don't delete an expired app: refresh it and your data stays.")
                     }
-                }
-            }
-            .overlay {
-                if model.apps.isEmpty {
-                    ContentUnavailableView("No apps yet", systemImage: "leaf",
-                                           description: Text("Tap + and pick an IPA from Files."))
                 }
             }
             .navigationTitle("Evergreen")
@@ -66,7 +67,6 @@ struct AppsView: View {
                         .disabled(model.busy)
                 }
             }
-            .safeAreaInset(edge: .bottom) { ActionBar() }
             .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data]) { result in
                 if case .success(let url) = result { Task { await model.install(url) } }
             }
@@ -86,11 +86,12 @@ struct AppRow: View {
         HStack(spacing: 14) {
             icon
             VStack(alignment: .leading, spacing: 5) {
-                Text(app.name).font(.headline)
+                Text(app.name).font(.headline).foregroundStyle(Color.primary)
                 ProgressView(value: app.freshness()).tint(tint)
                 Text(app.problem ?? app.timeLeft())
                     .font(.subheadline)
-                    .foregroundStyle(app.problem == nil ? Color.secondary : Color.red)
+                    .foregroundStyle(app.problem == nil ? Color.primary : Color.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(.vertical, 4)
@@ -113,22 +114,40 @@ struct ActionBar: View {
     @EnvironmentObject var model: Model
 
     var body: some View {
-        VStack(spacing: 10) {
-            if model.busy {
-                ProgressView(value: model.progress)
-                Text(model.status.isEmpty ? "Working…" : model.status)
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                Button { Task { await model.refreshFromScreen() } } label: {
-                    Label("Refresh All", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(model.apps.isEmpty)
+        if model.busy {
+            BusyRow()
+            ProgressView(value: model.progress)
+        } else {
+            Button { Task { await model.refreshFromScreen() } } label: {
+                Label("Refresh All", systemImage: "arrow.clockwise").font(.headline)
             }
         }
-        .padding()
-        .background(.bar)
+    }
+}
+
+struct BusyRow: View {
+    @EnvironmentObject var model: Model
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+            HelpText(model.status.isEmpty ? "Working…" : model.status)
+        }
+    }
+}
+
+/// Instructions and messages: normal text color, and always shown in full.
+struct HelpText: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(Color.primary)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -164,8 +183,7 @@ struct SetupView: View {
                 ShareLink("Send Evergreen.conf to WireGuard", item: tunnelFile)
             }
             Button("Check again") { Task { await model.checkTunnel() } }
-        } footer: {
-            Text("Share the file to WireGuard, allow the VPN, then turn on Evergreen there. It only connects your iPhone to itself. No traffic leaves it.")
+            HelpText("Share the file to WireGuard, allow the VPN, then turn on Evergreen there. It only connects your iPhone to itself. No traffic leaves it.")
         }
     }
 
@@ -174,17 +192,20 @@ struct SetupView: View {
             StepTitle("2. Pair", done: model.paired)
             if model.pairing {
                 if let code = model.pairingCode {
-                    LabeledContent("Code") { Text(code).font(.title2.monospacedDigit().bold()) }
+                    HelpText("Type this code into Settings:")
+                    Text(code).font(.largeTitle.monospacedDigit().bold()).foregroundStyle(Color.primary)
                 } else {
-                    LabeledContent("Waiting for Settings…") { ProgressView() }
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        HelpText("Waiting for you in Settings…")
+                    }
                 }
                 Button("Cancel", role: .cancel) { model.cancelPairing() }
             } else {
                 Button(model.paired ? "Pair again" : "Start pairing") { Task { await model.pair() } }
                     .disabled(model.busy)
             }
-        } footer: {
-            Text("Tap Start pairing on Wi-Fi, then open Settings > Privacy & Security > Developer Mode and choose Pair with Evergreen. The code arrives as a notification.")
+            HelpText("Tap Start pairing on Wi-Fi, then open Settings > Privacy & Security > Developer Mode and choose Pair with Evergreen. The code arrives as a notification.")
         }
     }
 
@@ -196,28 +217,28 @@ struct SetupView: View {
                     .textContentType(.username).keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField("Password", text: $password).textContentType(.password)
-                Button("Sign in") {
+                if model.busy { BusyRow() } else { Button("Sign in") {
+                    guard !email.isEmpty, !password.isEmpty else {
+                        model.alert = "Enter your Apple ID email and password first."
+                        return
+                    }
                     let (e, p) = (email.trimmingCharacters(in: .whitespaces), password)
                     password = ""
                     Task { await model.saveAccount(email: e, password: p) }
-                }
-                .disabled(email.isEmpty || password.isEmpty || model.busy)
-                if model.busy { LabeledContent(model.status) { ProgressView() } }
+                } }
             } else {
-                LabeledContent("Signed in", value: model.email)
+                HelpText("Signed in as \(model.email)")
                 Button("Sign out", role: .destructive) { model.forgetAccount() }.disabled(model.busy)
             }
-        } footer: {
-            Text("Use a spare Apple ID. Your password is kept in this iPhone's Keychain so refreshes can run alone. It's only used to sign in to Apple.")
+            HelpText("Use a spare Apple ID. Your password is kept in this iPhone's Keychain so refreshes can run alone. It's only used to sign in to Apple.")
         }
     }
 
     private var autoSection: some View {
         Section {
-            Text("4. Auto refresh").font(.headline)
+            Text("4. Auto refresh").font(.headline).foregroundStyle(Color.primary)
             Link("Open Shortcuts", destination: URL(string: "shortcuts://")!)
-        } footer: {
-            Text("Make a daily Time of Day automation set to Run Immediately. Add Set VPN to connect Evergreen, then Refresh All Apps. Pick a time you're on Wi-Fi.")
+            HelpText("Make a daily Time of Day automation set to Run Immediately. Add Set VPN to connect Evergreen, then Refresh All Apps. Pick a time you're on Wi-Fi.")
         }
     }
 }
@@ -233,10 +254,10 @@ struct StepTitle: View {
 
     var body: some View {
         HStack {
-            Text(title).font(.headline)
+            Text(title).font(.headline).foregroundStyle(Color.primary)
             Spacer()
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(done ? Color.green : Color.secondary)
+                .foregroundStyle(done ? Color.green : Color.primary)
                 .accessibilityLabel(done ? "Done" : "Not done")
         }
     }
@@ -254,9 +275,8 @@ struct CodeView: View {
                     TextField("6-digit code", text: $code)
                         .keyboardType(.numberPad).textContentType(.oneTimeCode)
                         .font(.title2.monospacedDigit())
-                    Button("Continue") { model.answerCode?(.code(code: code)) }.disabled(code.count < 6)
-                } footer: {
-                    Text(request.problem ?? "Apple sent a code to your devices.")
+                    Button("Continue") { if code.count >= 6 { model.answerCode?(.code(code: code)) } }
+                    HelpText(request.problem ?? "Apple sent a code to your devices.")
                 }
                 Section("Didn't get it?") {
                     Button("Send to my devices") { model.answerCode?(.askDevices) }
@@ -295,16 +315,14 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("Anisette server")
-                } footer: {
-                    Text("Supplies the device details Apple expects at sign-in. It never gets your Apple ID or password.")
+                    HelpText("Supplies the device details Apple expects at sign-in. It never gets your Apple ID or password.")
                 }
                 Section {
                     Toggle("Replace old certificate", isOn: $replace)
                         .onChange(of: replace) { _, now in
                             if now != model.replaceCertificate { model.replaceCertificate = now }
                         }
-                } footer: {
-                    Text("Turn on only if signing fails because you have too many certificates. Apps signed by SideStore, SideInstaller or other tools will stop opening until you reinstall them, and that can include Evergreen.")
+                    HelpText("Turn on only if signing fails because you have too many certificates. Apps signed by SideStore, SideInstaller or other tools will stop opening until you reinstall them, and that can include Evergreen.")
                 }
                 Section {
                     Button("Reset sign-in data") { Task { await model.resetSignIn() } }.disabled(model.busy)
