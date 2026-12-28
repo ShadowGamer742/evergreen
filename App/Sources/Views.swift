@@ -1,6 +1,15 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension Color {
+    /// Buttons, links and tabs. Deep green on light, bright green on dark.
+    static let brand = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.36, green: 0.86, blue: 0.52, alpha: 1)
+            : UIColor(red: 0.03, green: 0.43, blue: 0.23, alpha: 1)
+    })
+}
+
 struct RootView: View {
     @EnvironmentObject var model: Model
 
@@ -10,6 +19,7 @@ struct RootView: View {
             SetupView().tabItem { Label("Setup", systemImage: "checklist") }
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
         }
+        .tint(Color.brand)
         .alert("Evergreen", isPresented: Binding(
             get: { model.alert != nil },
             set: { if !$0 { model.alert = nil } }
@@ -19,7 +29,7 @@ struct RootView: View {
             Text(model.alert ?? "")
         }
         .sheet(item: $model.codeRequest) { request in
-            CodeView(request: request).interactiveDismissDisabled()
+            CodeView(request: request).interactiveDismissDisabled().tint(Color.brand)
         }
     }
 }
