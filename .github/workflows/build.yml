@@ -10,11 +10,11 @@ jobs:
       fail-fast: false
       matrix:
         # Apple silicon Macs are often busy, so ask for an Intel one too.
-        mac: [macos-latest, macos-15-intel]
+        mac: [macos-latest, macos-26, macos-15-intel, macos-26-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Unpack the project if it was uploaded as a zip
         run: if [ -f Evergreen.zip ]; then unzip -qo Evergreen.zip -x '.github/*'; fi
       - name: Build the engine
