@@ -1,3 +1,6 @@
 core/target/
 App/build/
 App/*.xcodeproj
+lc/
+dd-*/
+out/

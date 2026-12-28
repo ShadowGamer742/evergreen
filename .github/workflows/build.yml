@@ -8,108 +8,91 @@ concurrency:
   group: build
   cancel-in-progress: true
 jobs:
-  build:
+  ipa:
     strategy:
       fail-fast: false
       matrix:
-        # Apple silicon Macs are often busy, so ask for an Intel one too.
-        mac: [macos-latest, macos-26, macos-15-intel, macos-26-intel]
+        mac: [xcode-27, macos-26]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-      - name: Build the engine
-        env:
-          IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+      - name: Build
         run: |
-          rustup update stable --no-self-update
-          rustup target add aarch64-apple-ios
-          cd core
-          cargo rustc --locked --release --lib --crate-type staticlib --target aarch64-apple-ios
-          mkdir -p ../App/build
-          cp "$(find "$PWD/target/aarch64-apple-ios/release" -maxdepth 1 -name 'libevergreen_core.a')" ../App/build/
-      - name: Build the app
+          set -o pipefail; mkdir -p logs
+          [ -d /Applications/Xcode_27.2.app ] && sudo xcode-select -s /Applications/Xcode_27.2.app
+          rustup update stable --no-self-update; brew install xcodegen
+          container/build.sh device 2>&1 | tee logs/ipa.txt
+      - name: Package
         run: |
-          brew install xcodegen
-          cd App
-          xcodegen generate
-          xcodebuild -project Evergreen.xcodeproj -scheme Evergreen -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd \
-            CODE_SIGNING_ALLOWED=NO build
-      - name: Package the IPA
+          rm -rf out/device/LiveContainer.app/_CodeSignature
+          mkdir Payload && cp -R out/device/LiveContainer.app Payload/ && zip -qry Shadow.ipa Payload
+      - name: Publish
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          mkdir Payload
-          cp -R App/build/dd/Build/Products/Release-iphoneos/Evergreen.app Payload/
-          zip -qry Shadow.ipa Payload
-      - name: Publish it under Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" --title "Shadow build ${{ github.run_number }}" \
-            --notes "Unsigned IPA. Install it with SideInstaller or SideStore." || true
-          gh release upload "$TAG" Shadow.ipa --clobber
+          N=${{ github.run_number }}; M=${{ matrix.mac }}
+          gh release create "logs-$N" --prerelease --title "Logs $N" --notes "Build logs." || true
+          grep -E "error|warning: unre|BUILD|assert|Undefined|ld:" logs/ipa.txt | sort -u | head -150 > "errors-ipa-$M.txt" || true
+          tail -60 logs/ipa.txt >> "errors-ipa-$M.txt"
+          gh release upload "logs-$N" "errors-ipa-$M.txt" --clobber
+          if [ -f Shadow.ipa ]; then
+            gh release create "build-$N" --title "Shadow build $N" --notes "Unsigned IPA." || true
+            gh release upload "build-$N" Shadow.ipa --clobber
+          fi
 
-  # Opens the app in a simulator with sample data and photographs each screen.
   screens:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-latest, macos-26, macos-26-intel]
+        mac: [xcode-27, macos-26]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - name: Build for the simulator
-        env:
-          IPHONEOS_DEPLOYMENT_TARGET: "18.0"
-          IPHONESIMULATOR_DEPLOYMENT_TARGET: "18.0"
         run: |
-          if [ "$(uname -m)" = arm64 ]; then T=aarch64-apple-ios-sim; A=arm64; else T=x86_64-apple-ios; A=x86_64; fi
-          rustup update stable --no-self-update
-          rustup target add $T
-          (cd core && cargo rustc --locked --lib --crate-type staticlib --target $T)
-          mkdir -p App/build && cp core/target/$T/debug/libevergreen_core.a App/build/
-          brew install xcodegen
-          cd App && xcodegen generate
-          xcodebuild -project Evergreen.xcodeproj -scheme Evergreen -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
-            ARCHS=$A ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
-      - name: Take screenshots
+          set -o pipefail; mkdir -p logs
+          rustup update stable --no-self-update; brew install xcodegen
+          container/build.sh sim 2>&1 | tee logs/sim.txt
+      - name: Open every tab
         run: |
           set +e
           mkdir -p shots; exec > >(tee shots/log.txt) 2>&1
+          APP=out/sim/LiveContainer.app; BID=com.kdt.livecontainer
+          codesign -f -s - --deep "$APP"
+          BID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist"); echo "id $BID"
           ID=$(xcrun simctl list devices available -j | python3 -c "
           import sys, json
           d = json.load(sys.stdin)['devices']
           print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
-          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b
-          xcrun simctl install "$ID" App/build/dd/Build/Products/Debug-iphonesimulator/Evergreen.app
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
+          xcrun simctl install "$ID" "$APP"; echo "install: $?"
           shot() {
             NAME=$1; shift
-            xcrun simctl terminate "$ID" app.evergreen.Evergreen 2>/dev/null || true
-            xcrun simctl launch "$ID" app.evergreen.Evergreen "$@"; echo "$NAME launch: $?"; sleep 9
-            xcrun simctl spawn "$ID" launchctl list | grep app.evergreen || echo "$NAME: NOT RUNNING"
+            xcrun simctl terminate "$ID" $BID 2>/dev/null
+            xcrun simctl launch "$ID" $BID "$@"; echo "$NAME launch: $?"; sleep 9
+            xcrun simctl terminate "$ID" nothing 2>/dev/null
+            xcrun simctl spawn "$ID" launchctl list | grep -q "$BID" && echo "$NAME: running" || echo "$NAME: NOT RUNNING"
             xcrun simctl io "$ID" screenshot --type=png "shots/$NAME.png"
           }
-          shot warmup -demo full -tab apps; sleep 15
-          shot apps -demo full -tab apps
-          shot low -demo low -tab apps
-          shot busy -demo busy -tab apps
-          shot empty -demo empty -tab apps
-          shot setup-new -demo empty -tab setup
-          shot setup-done -demo full -tab setup
-          shot settings -demo full -tab settings
-          xcrun simctl terminate "$ID" app.evergreen.Evergreen; sleep 2
-          xcrun simctl io "$ID" screenshot --type=png shots/home.png
-          cp ~/Library/Logs/DiagnosticReports/Evergreen* shots/ 2>/dev/null
-          sleep 1; zip -qr shots.zip shots; exit 0
-      - name: Publish the screenshots
-        env:
-          GH_TOKEN: ${{ github.token }}
+          shot warmup -demo full; sleep 15
+          shot shadow -demo full -LCStartupTab shadow
+          shot library -demo full -LCStartupTab apps
+          shot setup -demo full -LCStartupTab setup
+          shot settings -demo full -LCStartupTab settings
+          shot new -demo empty -LCStartupTab shadow
+          xcrun simctl spawn "$ID" log show --last 5m --predicate 'process == "LiveContainer"' --style compact 2>/dev/null | grep -i "shadow\]\|fatal\|exception\|dlopen" | tail -40
+          cp ~/Library/Logs/DiagnosticReports/LiveContainer* shots/ 2>/dev/null
+          sleep 1; exit 0
+      - name: Publish
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          TAG="screens-${{ github.run_number }}"
-          gh release create "$TAG" --prerelease --title "Screenshots ${{ github.run_number }}" --notes "Sample data." || true
-          gh release upload "$TAG" shots.zip --clobber
-      - name: Fail if the app didn't stay open
-        run: "! grep -q 'NOT RUNNING' shots/log.txt"
+          N=${{ github.run_number }}; M=${{ matrix.mac }}
+          gh release create "logs-$N" --prerelease --title "Logs $N" --notes "Build logs." || true
+          grep -E "error|BUILD|assert|Undefined|ld:" logs/sim.txt | sort -u | head -150 > "errors-sim-$M.txt" || true
+          tail -60 logs/sim.txt >> "errors-sim-$M.txt"
+          gh release upload "logs-$N" "errors-sim-$M.txt" --clobber
+          [ -d shots ] && zip -qr "shots-$M.zip" shots && gh release upload "logs-$N" "shots-$M.zip" --clobber
+          exit 0

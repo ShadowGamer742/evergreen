@@ -230,10 +230,25 @@ final class Model: ObservableObject {
         }
         let host = ScreenHost(self, interactive: interactive)
         let (server, replace) = (self.server, replaceCertificate)
+        // Moving in from LiveContainer: keep using the certificate it already has.
+        if let old = Container.certificate {
+            _ = try? await work { try $0.importCertificate(email: email, p12: old.p12, password: old.password) }
+        }
         try await work {
             try $0.signIn(email: email, password: password, anisetteUrl: server, replaceCert: replace, host: host)
         }
         signedInAt = signedInAt ?? Date()
+        try await shareCertificate()
+    }
+
+    /// Lets the Library sign the apps inside it.
+    private func shareCertificate() async throws {
+        guard Container.embedded else { return }
+        let done = UserDefaults.standard.bool(forKey: "libraryCertificateSent")
+        guard Container.certificate == nil || !done || replaceCertificate else { return }
+        let file = try await work { try $0.exportCertificate() }
+        Container.setCertificate(file.p12, password: file.password)
+        UserDefaults.standard.set(true, forKey: "libraryCertificateSent")
     }
 
     // MARK: Apps

@@ -653,6 +653,12 @@ public protocol EngineProtocol: AnyObject, Sendable {
     func exportCertificate() throws  -> CertificateFile
     
     /**
+     * Reuses a signing key LiveContainer already has, so Apple's certificate
+     * limit isn't hit. Does nothing if this account already has a key here.
+     */
+    func importCertificate(email: String, p12: Data, password: String) throws  -> Bool
+    
+    /**
      * Signs and installs an IPA.
      */
     func install(ipaPath: String, host: Host) throws  -> InstalledApp
@@ -772,6 +778,22 @@ open func exportCertificate()throws  -> CertificateFile  {
         uniffiCallStatus in
     uniffi_evergreen_core_fn_method_engine_export_certificate(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Reuses a signing key LiveContainer already has, so Apple's certificate
+     * limit isn't hit. Does nothing if this account already has a key here.
+     */
+open func importCertificate(email: String, p12: Data, password: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_evergreen_core_fn_method_engine_import_certificate(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(email),
+        FfiConverterData.lower(p12),
+        FfiConverterString.lower(password),uniffiCallStatus
     )
 })
 }
@@ -2419,6 +2441,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_evergreen_core_checksum_method_engine_export_certificate() != 38345) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_evergreen_core_checksum_method_engine_import_certificate() != 28472) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_evergreen_core_checksum_method_engine_install() != 59794) {

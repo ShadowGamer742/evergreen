@@ -7,7 +7,7 @@ targets:
     type: application
     platform: iOS
     sources: [Sources, Bridge, Assets.xcassets]
-    dependencies:
+    dependencies: &deps
       - framework: build/libevergreen_core.a
         embed: false
       - sdk: Security.framework
@@ -18,8 +18,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.evergreen.Evergreen
-        MARKETING_VERSION: "0.3.0"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "0.4.0"
+        CURRENT_PROJECT_VERSION: "8"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/FFI
@@ -55,3 +55,34 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [ipa]
+  # Shadow as a tab add-on for the LiveContainer engine. See container/.
+  ShadowAddOn:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources
+        excludes: [ShadowApp.swift]
+      - Bridge
+      - path: AddOn
+    dependencies: *deps
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.evergreen.ShadowAddOn
+        MARKETING_VERSION: "0.4.0"
+        CURRENT_PROJECT_VERSION: "8"
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SHADOW_EMBEDDED
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/FFI
+        HEADER_SEARCH_PATHS: $(SRCROOT)/FFI
+        LIBRARY_SEARCH_PATHS: $(SRCROOT)/build
+        DEFINES_MODULE: "YES"
+        INSTALL_PATH: "@executable_path/Frameworks"
+        DYLIB_INSTALL_NAME_BASE: "@rpath"
+        CODE_SIGNING_ALLOWED: "NO"
+        GENERATE_INFOPLIST_FILE: "YES"
+schemes:
+  Evergreen:
+    build: { targets: { Evergreen: all } }
+  ShadowAddOn:
+    build: { targets: { ShadowAddOn: all } }

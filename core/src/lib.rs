@@ -37,6 +37,7 @@ use isideload::{
     },
 };
 use rootcause::Report;
+use sha2::{Digest, Sha256};
 use x509_cert::der::Encode;
 
 uniffi::setup_scaffolding!();
@@ -492,6 +493,17 @@ impl Engine {
         })
     }
 
+    /// Reuses a signing key LiveContainer already has, so Apple's certificate
+    /// limit isn't hit. Does nothing if this account already has a key here.
+    pub fn import_certificate(&self, email: String, p12: Vec<u8>, password: String) -> Result<bool, CoreError> {
+        let key = signing_key_name(&email);
+        if matches!(self.store.retrieve_data(&key), Ok(Some(_))) {
+            return Ok(false);
+        }
+        self.store.store_data(&key, &private_key(&p12, &password)?)?;
+        Ok(true)
+    }
+
     /// For LiveContainer, which signs the apps inside it itself.
     pub fn export_certificate(&self) -> Result<CertificateFile, CoreError> {
         self.run(|| async {
@@ -583,6 +595,20 @@ impl Engine {
     }
 }
 
+/// Where isideload keeps an account's private key.
+fn signing_key_name(email: &str) -> String {
+    format!("{}/key", hex::encode(Sha256::digest(email.trim().to_lowercase().as_bytes())))
+}
+
+/// The PKCS#8 private key inside a .p12.
+fn private_key(p12: &[u8], password: &str) -> Result<Vec<u8>, CoreError> {
+    let bad = |e: String| CoreError::new(format!("Couldn't read the saved certificate: {e}"));
+    let store = p12_keystore::KeyStore::from_pkcs12(p12, password, Default::default())
+        .map_err(|e| bad(format!("{e:?}")))?;
+    let (_, chain) = store.private_key_chain().ok_or_else(|| bad("no key inside".into()))?;
+    Ok(chain.key().as_der().to_vec())
+}
+
 /// New profile must still allow a certificate the app was signed with.
 fn check_profile(data: &[u8], signed_with: &[String]) -> Result<(i64, Vec<String>), String> {
     let profile = bundle::profile_plist(data).ok_or("Apple sent a profile Shadow couldn't read.")?;
@@ -671,6 +697,23 @@ pub fn read_own_profile(path: String, bundle_id: String, name: String, version: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_a_key_back_out_of_a_p12() {
+        // Same writer isideload uses for the certificate it hands over.
+        let der = include_bytes!("../testdata/key.der");
+        let cert = include_bytes!("../testdata/cert.der");
+        let chain = p12_keystore::PrivateKeyChain::new(
+            vec![1u8; 8],
+            p12_keystore::PrivateKey::from_der(der).unwrap(),
+            vec![p12_keystore::Certificate::from_der(cert).unwrap()],
+        );
+        let mut store = p12_keystore::KeyStore::new();
+        store.add_entry("isideload", p12_keystore::KeyStoreEntry::PrivateKeyChain(chain));
+        let p12 = store.writer("pw").write().unwrap();
+        assert_eq!(super::private_key(&p12, "pw").unwrap(), der);
+        assert!(super::private_key(&p12, "wrong").is_err());
+    }
+
     #[test]
     fn explains_known_errors() {
         assert!(super::explain("Auth error -29004: x").contains("Reset sign-in data"));

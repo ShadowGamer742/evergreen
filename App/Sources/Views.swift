@@ -7,27 +7,43 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            AppsView(tab: $tab).tabItem { Label("Apps", systemImage: "square.stack.3d.up.fill") }.tag("apps")
+            AppsView { tab = $0 }.tabItem { Label("Apps", systemImage: "square.stack.3d.up.fill") }.tag("apps")
             SetupView().tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag("settings")
         }
-        .tint(Theme.ember)
-        .preferredColorScheme(.dark)
-        .sensoryFeedback(.success, trigger: model.finished)
-        .alert("Shadow", isPresented: Binding(
-            get: { model.alert != nil },
-            set: { if !$0 { model.alert = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.alert ?? "")
-        }
-        .sheet(item: $model.codeRequest) { request in
-            CodeView(request: request)
-                .interactiveDismissDisabled()
-                .tint(Theme.ember)
-                .preferredColorScheme(.dark)
-        }
+        .modifier(Chrome(active: true))
+    }
+}
+
+/// Colors, messages and the sign-in code, shared by every screen.
+struct Chrome: ViewModifier {
+    let active: Bool
+    @ObservedObject private var model = Model.shared
+
+    func body(content: Content) -> some View {
+        content
+            .environmentObject(model)
+            .tint(Theme.ember)
+            .preferredColorScheme(.dark)
+            .sensoryFeedback(.success, trigger: model.finished)
+            .alert("Shadow", isPresented: Binding(
+                get: { active && model.alert != nil },
+                set: { if !$0 { model.alert = nil } }
+            )) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(model.alert ?? "")
+            }
+            .sheet(item: Binding(
+                get: { active ? model.codeRequest : nil },
+                set: { if active { model.codeRequest = $0 } }
+            )) { request in
+                CodeView(request: request)
+                    .environmentObject(model)
+                    .interactiveDismissDisabled()
+                    .tint(Theme.ember)
+                    .preferredColorScheme(.dark)
+            }
     }
 }
 
@@ -35,8 +51,10 @@ struct RootView: View {
 
 struct AppsView: View {
     @EnvironmentObject var model: Model
-    @Binding var tab: String
+    let openTab: (String) -> Void
     @State private var picking = false
+    @State private var choosing = false
+    @State private var toLibrary = false
 
     var body: some View {
         Screen(title: "Shadow") {
@@ -44,7 +62,7 @@ struct AppsView: View {
 
             if !model.busy {
                 if !model.ready {
-                    Button { tab = "setup" } label: { Label("Finish setup", systemImage: "arrow.right") }
+                    Button { openTab("setup") } label: { Label("Finish setup", systemImage: "arrow.right") }
                         .buttonStyle(BrightButton())
                 } else {
                     HStack(spacing: 12) {
@@ -54,7 +72,7 @@ struct AppsView: View {
                             }
                             .buttonStyle(BrightButton())
                         }
-                        Button { picking = true } label: { Label("Install IPA", systemImage: "plus") }
+                        Button { if Container.embedded { choosing = true } else { picking = true } } label: { Label("Install IPA", systemImage: "plus") }
                             .buttonStyle(DarkButton())
                     }
                 }
@@ -67,10 +85,20 @@ struct AppsView: View {
                 Note("Free Apple IDs run 3 sideloaded apps at once, counting Shadow. If one expires, refresh it. Deleting it deletes its data.")
                     .padding(.horizontal, 4)
             }
-            LiveContainerCard()
+            if Container.embedded { LibraryCard(openTab: openTab) } else { LiveContainerCard() }
+        }
+        .confirmationDialog("Where should it go?", isPresented: $choosing, titleVisibility: .visible) {
+            Button("Library (unlimited)") { toLibrary = true; picking = true }
+            Button("Real app (uses 1 of 3 slots)") { toLibrary = false; picking = true }
+            Button("Cancel", role: .cancel) {}
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data]) { result in
-            if case .success(let url) = result { Task { await model.install(url) } }
+            guard case .success(let url) = result else { return }
+            if toLibrary {
+                do { try Container.add(url) } catch { model.alert = describe(error) }
+            } else {
+                Task { await model.install(url) }
+            }
         }
     }
 }
@@ -182,6 +210,21 @@ struct AppRow: View {
     }
 }
 
+struct LibraryCard: View {
+    @EnvironmentObject var model: Model
+    let openTab: (String) -> Void
+
+    var body: some View {
+        Card {
+            Heading("Library")
+            Note(model.email.isEmpty
+                 ? "Install as many apps as you want inside Shadow. Sign in under Setup first, so it can sign them."
+                 : "Install as many apps as you want inside Shadow. They don't use a slot and don't expire on their own.")
+            Button("Open Library") { openTab("apps") }.buttonStyle(DarkButton())
+        }
+    }
+}
+
 /// Runs any number of apps inside one of the 3 free slots.
 struct LiveContainerCard: View {
     @EnvironmentObject var model: Model
@@ -241,6 +284,7 @@ struct SetupView: View {
             pair
             account
             auto
+            if Container.embedded { SettingsCards() }
         }
         .onAppear {
             if tunnelFile == nil { tunnelFile = model.tunnelFile() }
@@ -408,16 +452,22 @@ struct CodeView: View {
 // MARK: Settings
 
 struct SettingsView: View {
+    var body: some View {
+        Screen(title: "Settings") { SettingsCards() }
+    }
+}
+
+struct SettingsCards: View {
     @EnvironmentObject var model: Model
     @State private var server = ""
     @State private var replace = false
 
     private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        Bundle(for: Model.self).infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     }
 
     var body: some View {
-        Screen(title: "Settings") {
+        Group {
             Card {
                 Heading("Sign-in")
                 Note("If Apple refuses your sign-in, reset this and try once more.")
