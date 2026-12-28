@@ -1,26 +1,20 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension Color {
-    /// Buttons, links and tabs. Deep green on light, bright green on dark.
-    static let brand = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.36, green: 0.86, blue: 0.52, alpha: 1)
-            : UIColor(red: 0.03, green: 0.43, blue: 0.23, alpha: 1)
-    })
-}
-
 struct RootView: View {
     @EnvironmentObject var model: Model
+    @State private var tab = UserDefaults.standard.string(forKey: "tab") ?? "apps"
 
     var body: some View {
-        TabView {
-            AppsView().tabItem { Label("Apps", systemImage: "leaf.fill") }
-            SetupView().tabItem { Label("Setup", systemImage: "checklist") }
-            SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
+        TabView(selection: $tab) {
+            AppsView(tab: $tab).tabItem { Label("Apps", systemImage: "square.stack.3d.up.fill") }.tag("apps")
+            SetupView().tabItem { Label("Setup", systemImage: "checklist") }.tag("setup")
+            SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag("settings")
         }
-        .tint(Color.brand)
-        .alert("Evergreen", isPresented: Binding(
+        .tint(Theme.ember)
+        .preferredColorScheme(.dark)
+        .sensoryFeedback(.success, trigger: model.finished)
+        .alert("Shadow", isPresented: Binding(
             get: { model.alert != nil },
             set: { if !$0 { model.alert = nil } }
         )) {
@@ -29,7 +23,10 @@ struct RootView: View {
             Text(model.alert ?? "")
         }
         .sheet(item: $model.codeRequest) { request in
-            CodeView(request: request).interactiveDismissDisabled().tint(Color.brand)
+            CodeView(request: request)
+                .interactiveDismissDisabled()
+                .tint(Theme.ember)
+                .preferredColorScheme(.dark)
         }
     }
 }
@@ -38,73 +35,182 @@ struct RootView: View {
 
 struct AppsView: View {
     @EnvironmentObject var model: Model
+    @Binding var tab: String
     @State private var picking = false
 
     var body: some View {
-        NavigationStack {
-            List {
+        Screen(title: "Shadow") {
+            Hero().frame(maxWidth: .infinity)
+
+            if !model.busy {
                 if !model.ready {
-                    Section {
-                        Label("Finish Setup before installing or refreshing.", systemImage: "exclamationmark.circle")
-                            .foregroundStyle(Color.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                if model.busy || !model.apps.isEmpty {
-                    Section { ActionBar() }
-                }
-                Section {
-                    if model.apps.isEmpty {
-                        HelpText("No apps yet. Tap + and pick an IPA from Files.")
-                    }
-                    ForEach(model.apps) { app in
-                        AppRow(app: app)
-                            .swipeActions {
-                                if !app.isSelf {
-                                    Button("Stop tracking", role: .destructive) { model.forget(app) }
-                                }
+                    Button { tab = "setup" } label: { Label("Finish setup", systemImage: "arrow.right") }
+                        .buttonStyle(BrightButton())
+                } else {
+                    HStack(spacing: 12) {
+                        if !model.apps.isEmpty {
+                            Button { Task { await model.refreshFromScreen() } } label: {
+                                Label("Refresh all", systemImage: "arrow.clockwise")
                             }
-                    }
-                    if !model.apps.isEmpty {
-                        HelpText("Free Apple IDs allow 3 sideloaded apps, and Evergreen is one of them. Don't delete an expired app: refresh it and your data stays.")
+                            .buttonStyle(BrightButton())
+                        }
+                        Button { picking = true } label: { Label("Install IPA", systemImage: "plus") }
+                            .buttonStyle(DarkButton())
                     }
                 }
-                LiveContainerSection()
             }
-            .navigationTitle("Evergreen")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { picking = true } label: { Label("Install IPA", systemImage: "plus") }
-                        .disabled(model.busy)
+
+            if !model.apps.isEmpty {
+                VStack(spacing: 12) {
+                    ForEach(model.apps) { AppRow(app: $0) }
+                }
+                Note("Free Apple IDs run 3 sideloaded apps at once, counting Shadow. If one expires, refresh it. Deleting it deletes its data.")
+                    .padding(.horizontal, 4)
+            }
+            LiveContainerCard()
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data]) { result in
+            if case .success(let url) = result { Task { await model.install(url) } }
+        }
+    }
+}
+
+/// The eclipse: how long until the first app expires, or how far along a job is.
+struct Hero: View {
+    @EnvironmentObject var model: Model
+
+    private var next: TrackedApp? { model.apps.min { $0.expires < $1.expires } }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                if model.busy {
+                    Eclipse(fraction: 0.3, width: 9, spinning: true).id("busy")
+                    VStack(spacing: 2) {
+                        Text("\(Int(model.progress * 100))%")
+                            .font(.system(size: 44, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                            .contentTransition(.numericText())
+                    }
+                } else if let next {
+                    Eclipse(fraction: next.freshness(), tint: Theme.light(next.freshness()), width: 9).id("idle")
+                    VStack(spacing: 0) {
+                        Text(next.shortTime().value)
+                            .font(.system(size: 60, weight: .bold).monospacedDigit())
+                            .foregroundStyle(Theme.text)
+                        Text(next.shortTime().unit).font(.headline).foregroundStyle(Theme.muted)
+                    }
+                } else {
+                    Eclipse(fraction: 1, width: 9).id("empty")
                 }
             }
-            .fileImporter(isPresented: $picking, allowedContentTypes: [UTType(filenameExtension: "ipa") ?? .data]) { result in
-                if case .success(let url) = result { Task { await model.install(url) } }
+            .frame(width: 184, height: 184)
+            .padding(.top, 14)
+
+            Text(caption)
+                .font(.headline)
+                .foregroundStyle(Theme.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var caption: String {
+        if model.busy { return model.status.isEmpty ? "Working…" : model.status }
+        guard let next else { return "No apps yet" }
+        if next.expires < Date() { return "\(next.name) has expired" }
+        return "until \(next.name) expires"
+    }
+}
+
+struct AppRow: View {
+    @EnvironmentObject var model: Model
+    let app: TrackedApp
+
+    var body: some View {
+        HStack(spacing: 16) {
+            icon
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.name).font(.headline).foregroundStyle(Theme.text).lineLimit(2)
+                Text(app.problem ?? app.timeLeft())
+                    .font(.subheadline)
+                    .foregroundStyle(app.problem == nil && app.freshness() > 0.3 ? Theme.muted : Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if !app.isSelf {
+                Menu {
+                    Button("Stop tracking", systemImage: "eye.slash", role: .destructive) { model.forget(app) }
+                } label: {
+                    Image(systemName: "ellipsis").font(.headline).foregroundStyle(Theme.muted)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Options for \(app.name)")
+            }
+        }
+        .padding(14)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.line))
+    }
+
+    private var icon: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.raised, lineWidth: 3)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .trim(from: 0, to: app.freshness())
+                .stroke(Theme.light(app.freshness()), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            picture.frame(width: 50, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        }
+        .frame(width: 62, height: 62)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var picture: some View {
+        if app.isSelf {
+            ZStack { Color.black; Eclipse(fraction: 1, width: 3).padding(11) }
+        } else if let data = app.icon, let image = UIImage(data: data) {
+            Image(uiImage: image).resizable().scaledToFill()
+        } else {
+            ZStack {
+                Theme.raised
+                Text(app.name.prefix(1).uppercased()).font(.title2.bold()).foregroundStyle(Theme.flare)
             }
         }
     }
 }
 
 /// Runs any number of apps inside one of the 3 free slots.
-struct LiveContainerSection: View {
+struct LiveContainerCard: View {
     @EnvironmentObject var model: Model
     @Environment(\.openURL) private var openURL
+    @AppStorage("liveContainerReady") private var sent = false
 
     var body: some View {
-        Section {
-            Text("Unlimited apps").font(.headline).foregroundStyle(Color.primary)
+        Card {
+            Heading("Unlimited apps")
             if model.liveContainer == nil {
-                HelpText("LiveContainer runs apps inside itself, so they don't count toward the 3-app limit. It uses one slot.")
-                if !model.busy {
+                Note("LiveContainer runs apps inside itself, so they don't count toward the 3-app limit. It takes one slot.")
+                if model.ready && !model.busy {
                     Button("Install LiveContainer") { Task { await model.installLiveContainer() } }
+                        .buttonStyle(DarkButton())
+                }
+            } else if sent {
+                Note("LiveContainer is ready. Add your IPAs there, and only refresh it here.")
+                Button("Open LiveContainer") { openURL(URL(string: "livecontainer://")!) }
+                    .buttonStyle(DarkButton())
+                if !model.busy {
+                    Button("Send certificate again") { Task { await send() } }
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ember)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
             } else {
-                HelpText("1. Open LiveContainer once, then come back here.")
-                HelpText("2. Send it your certificate so it can sign the apps inside it.")
+                Note("Open LiveContainer once, come back, then send it your certificate so it can sign the apps inside it.")
                 if !model.busy {
-                    Button("Send certificate to LiveContainer") { Task { await send() } }
+                    Button("Send certificate") { Task { await send() } }.buttonStyle(DarkButton())
                 }
-                HelpText("3. In LiveContainer, tap + and add your IPAs there instead of here.")
             }
         }
     }
@@ -112,85 +218,10 @@ struct LiveContainerSection: View {
     private func send() async {
         guard let link = await model.liveContainerCertificateLink() else { return }
         openURL(link) { opened in
-            if !opened { model.alert = "Couldn't open LiveContainer. Open it once from your Home Screen, then try again." }
-        }
-    }
-}
-
-struct AppRow: View {
-    let app: TrackedApp
-
-    private var tint: Color {
-        let left = app.freshness()
-        return left > 0.4 ? .green : left > 0.15 ? .orange : .red
-    }
-
-    var body: some View {
-        HStack(spacing: 14) {
-            icon
-            VStack(alignment: .leading, spacing: 5) {
-                Text(app.name).font(.headline).foregroundStyle(Color.primary)
-                ProgressView(value: app.freshness()).tint(tint)
-                Text(app.problem ?? app.timeLeft())
-                    .font(.subheadline)
-                    .foregroundStyle(app.problem == nil ? Color.primary : Color.red)
-                    .fixedSize(horizontal: false, vertical: true)
+            if opened { sent = true } else {
+                model.alert = "Couldn't open LiveContainer. Open it once from your Home Screen, then try again."
             }
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private var icon: some View {
-        if let data = app.icon, let image = UIImage(data: data) {
-            Image(uiImage: image).resizable().frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-        } else {
-            RoundedRectangle(cornerRadius: 12).fill(Color.green.opacity(0.18))
-                .frame(width: 52, height: 52)
-                .overlay(Image(systemName: app.isSelf ? "leaf.fill" : "app.fill").foregroundStyle(.green))
-        }
-    }
-}
-
-struct ActionBar: View {
-    @EnvironmentObject var model: Model
-
-    var body: some View {
-        if model.busy {
-            BusyRow()
-            ProgressView(value: model.progress)
-        } else {
-            Button { Task { await model.refreshFromScreen() } } label: {
-                Label("Refresh All", systemImage: "arrow.clockwise").font(.headline)
-            }
-        }
-    }
-}
-
-struct BusyRow: View {
-    @EnvironmentObject var model: Model
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ProgressView()
-            HelpText(model.status.isEmpty ? "Working…" : model.status)
-        }
-    }
-}
-
-/// Instructions and messages: normal text color, and always shown in full.
-struct HelpText: View {
-    let text: String
-
-    init(_ text: String) { self.text = text }
-
-    var body: some View {
-        Text(text)
-            .font(.subheadline)
-            .foregroundStyle(Color.primary)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -203,105 +234,140 @@ struct SetupView: View {
     @State private var tunnelFile: URL?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                tunnelSection
-                pairSection
-                accountSection
-                autoSection
-            }
-            .navigationTitle("Setup")
-            .onAppear {
-                if tunnelFile == nil { tunnelFile = model.tunnelFile() }
-                Task { await model.checkTunnel() }
-            }
+        Screen(title: "Setup") {
+            Note(model.ready ? "Everything is connected. Shadow can install and refresh."
+                             : "Do these once, top to bottom.")
+            tunnel
+            pair
+            account
+            auto
+        }
+        .onAppear {
+            if tunnelFile == nil { tunnelFile = model.tunnelFile() }
+            Task { await model.checkTunnel() }
         }
     }
 
-    private var tunnelSection: some View {
-        Section {
-            StepTitle("1. Tunnel", done: model.tunnelOn)
-            Link("Get WireGuard (free)", destination: URL(string: "https://apps.apple.com/app/id1441195209")!)
+    private var tunnel: some View {
+        StepCard(number: 1, title: "Tunnel", done: model.tunnelOn, summary: "Your iPhone can reach itself.") {
+            Note("Send the file to WireGuard, allow the VPN, then switch the tunnel on there. It only connects your iPhone to itself. No traffic leaves it.")
+            Link(destination: URL(string: "https://apps.apple.com/app/id1441195209")!) { Text("Get WireGuard (free)") }
+                .buttonStyle(DarkButton())
             if let tunnelFile {
-                ShareLink("Send Evergreen.conf to WireGuard", item: tunnelFile)
+                ShareLink(item: tunnelFile) { Text("Send tunnel to WireGuard") }.buttonStyle(DarkButton())
             }
-            Button("Check again") { Task { await model.checkTunnel() } }
-            HelpText("Share the file to WireGuard, allow the VPN, then turn on Evergreen there. It only connects your iPhone to itself. No traffic leaves it.")
+            Button("Check again") { Task { await model.checkTunnel() } }.buttonStyle(DarkButton())
         }
     }
 
-    private var pairSection: some View {
-        Section {
-            StepTitle("2. Pair", done: model.paired)
+    private var pair: some View {
+        StepCard(number: 2, title: "Pair", done: model.paired && !model.pairing, summary: "Shadow can talk to this iPhone.") {
             if model.pairing {
                 if let code = model.pairingCode {
-                    HelpText("Type this code into Settings:")
-                    Text(code).font(.largeTitle.monospacedDigit().bold()).foregroundStyle(Color.primary)
+                    Note("Type this code into Settings:")
+                    Text(code)
+                        .font(.system(size: 44, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Theme.flare)
+                        .frame(maxWidth: .infinity)
                 } else {
                     HStack(spacing: 12) {
-                        ProgressView()
-                        HelpText("Waiting for you in Settings…")
+                        ProgressView().tint(Theme.ember)
+                        Note("Waiting for you in Settings…")
                     }
                 }
-                Button("Cancel", role: .cancel) { model.cancelPairing() }
+                Note("Settings > Privacy & Security > Developer Mode > Pair with Shadow")
+                Button("Cancel") { model.cancelPairing() }.buttonStyle(DarkButton())
             } else {
+                Note("On Wi-Fi, tap Start pairing. Then open Settings > Privacy & Security > Developer Mode and choose Pair with Shadow. The code arrives as a notification.")
                 Button(model.paired ? "Pair again" : "Start pairing") { Task { await model.pair() } }
-                    .disabled(model.busy)
+                    .buttonStyle(DarkButton())
             }
-            HelpText("Tap Start pairing on Wi-Fi, then open Settings > Privacy & Security > Developer Mode and choose Pair with Evergreen. The code arrives as a notification.")
         }
     }
 
-    private var accountSection: some View {
-        Section {
-            StepTitle("3. Apple ID", done: !model.email.isEmpty)
+    private var account: some View {
+        StepCard(number: 3, title: "Apple ID", done: !model.email.isEmpty, summary: model.email) {
             if model.email.isEmpty {
-                TextField("Email", text: $email)
+                Note("Use a spare Apple ID. Your password stays in this iPhone's Keychain and is only used to sign in to Apple.")
+                TextField("", text: $email, prompt: Text("Email").foregroundStyle(Theme.muted))
                     .textContentType(.username).keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
-                SecureField("Password", text: $password).textContentType(.password)
-                if model.busy { BusyRow() } else { Button("Sign in") {
-                    guard !email.isEmpty, !password.isEmpty else {
-                        model.alert = "Enter your Apple ID email and password first."
-                        return
+                    .darkField().accessibilityLabel("Email")
+                SecureField("", text: $password, prompt: Text("Password").foregroundStyle(Theme.muted))
+                    .textContentType(.password)
+                    .darkField().accessibilityLabel("Password")
+                if model.busy {
+                    HStack(spacing: 12) {
+                        ProgressView().tint(Theme.ember)
+                        Note(model.status.isEmpty ? "Working…" : model.status)
                     }
-                    let (e, p) = (email.trimmingCharacters(in: .whitespaces), password)
-                    password = ""
-                    Task { await model.saveAccount(email: e, password: p) }
-                } }
+                } else {
+                    Button("Sign in", action: signIn).buttonStyle(BrightButton())
+                }
             } else {
-                HelpText("Signed in as \(model.email)")
-                Button("Sign out", role: .destructive) { model.forgetAccount() }.disabled(model.busy)
+                Note("Signed in as \(model.email)")
+                Button("Sign out") { if !model.busy { model.forgetAccount() } }
+                    .buttonStyle(DarkButton(tint: Theme.danger))
             }
-            HelpText("Use a spare Apple ID. Your password is kept in this iPhone's Keychain so refreshes can run alone. It's only used to sign in to Apple.")
         }
     }
 
-    private var autoSection: some View {
-        Section {
-            Text("4. Auto refresh").font(.headline).foregroundStyle(Color.primary)
-            Link("Open Shortcuts", destination: URL(string: "shortcuts://")!)
-            HelpText("Make a daily Time of Day automation set to Run Immediately. Add Set VPN to connect Evergreen, then Refresh All Apps. Pick a time you're on Wi-Fi.")
+    private func signIn() {
+        guard !email.isEmpty, !password.isEmpty else {
+            model.alert = "Enter your Apple ID email and password first."
+            return
+        }
+        let (e, p) = (email.trimmingCharacters(in: .whitespaces), password)
+        password = ""
+        Task { await model.saveAccount(email: e, password: p) }
+    }
+
+    private var auto: some View {
+        Card {
+            Heading("Refresh by itself")
+            Note("In Shortcuts, make a daily Time of Day automation set to Run Immediately. Add Set VPN to connect your tunnel, then Refresh All Apps. Pick a time you're on Wi-Fi.")
+            Link(destination: URL(string: "shortcuts://")!) { Text("Open Shortcuts") }.buttonStyle(DarkButton())
         }
     }
 }
 
-struct StepTitle: View {
+/// Folds itself away once it's done. Tap to open it again.
+struct StepCard<Content: View>: View {
+    let number: Int
     let title: String
     let done: Bool
-
-    init(_ title: String, done: Bool) {
-        self.title = title
-        self.done = done
-    }
+    let summary: String
+    @ViewBuilder let content: Content
+    @State private var opened = false
 
     var body: some View {
-        HStack {
-            Text(title).font(.headline).foregroundStyle(Color.primary)
-            Spacer()
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(done ? Color.green : Color.primary)
-                .accessibilityLabel(done ? "Done" : "Not done")
+        Card {
+            Button { if done { withAnimation(.snappy) { opened.toggle() } } } label: {
+                HStack(spacing: 14) {
+                    ZStack {
+                        Circle().fill(done ? Theme.ember : Theme.raised)
+                        if done {
+                            Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(Theme.sky)
+                        } else {
+                            Text("\(number)").font(.subheadline.bold()).foregroundStyle(Theme.text)
+                        }
+                    }
+                    .frame(width: 32, height: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Heading(title)
+                        if done { Note(summary) }
+                    }
+                    Spacer(minLength: 0)
+                    if done {
+                        Image(systemName: "chevron.down").font(.subheadline.bold()).foregroundStyle(Theme.muted)
+                            .rotationEffect(.degrees(opened ? 180 : 0))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(done ? "Done" : "Not done")
+            if !done || opened { content }
         }
     }
 }
@@ -310,31 +376,32 @@ struct CodeView: View {
     @EnvironmentObject var model: Model
     let request: CodeRequest
     @State private var code = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("6-digit code", text: $code)
-                        .keyboardType(.numberPad).textContentType(.oneTimeCode)
-                        .font(.title2.monospacedDigit())
-                    Button("Continue") { if code.count >= 6 { model.answerCode?(.code(code: code)) } }
-                    HelpText(request.problem ?? "Apple sent a code to your devices.")
-                }
-                Section("Didn't get it?") {
-                    Button("Send to my devices") { model.answerCode?(.askDevices) }
-                    ForEach(request.phones, id: \.id) { phone in
-                        Button("Text \(phone.number)") { model.answerCode?(.textMe(phoneId: phone.id)) }
-                    }
-                }
+        Screen(title: "Enter code") {
+            Note(request.problem ?? "Apple sent a 6-digit code to your devices.")
+            TextField("", text: $code, prompt: Text("000000").foregroundStyle(Theme.raised))
+                .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                .font(.system(size: 40, weight: .bold).monospacedDigit())
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.text)
+                .padding(.vertical, 14)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .focused($typing)
+                .accessibilityLabel("6-digit code")
+            Button("Continue") {
+                if code.count >= 6 { model.answerCode?(.code(code: code)) }
             }
-            .navigationTitle("Apple ID code")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { model.answerCode?(.cancel) }
-                }
+            .buttonStyle(BrightButton())
+            Button("Send it to my devices again") { model.answerCode?(.askDevices) }.buttonStyle(DarkButton())
+            ForEach(request.phones, id: \.id) { phone in
+                Button("Text \(phone.number)") { model.answerCode?(.textMe(phoneId: phone.id)) }
+                    .buttonStyle(DarkButton())
             }
+            Button("Cancel") { model.answerCode?(.cancel) }.buttonStyle(DarkButton(tint: Theme.danger))
         }
+        .onAppear { typing = true }
     }
 }
 
@@ -345,37 +412,46 @@ struct SettingsView: View {
     @State private var server = ""
     @State private var replace = false
 
+    private var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("https://…", text: $server)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .onSubmit { if URL(string: server)?.scheme == "https" { model.server = server } }
+        Screen(title: "Settings") {
+            Card {
+                Heading("Sign-in")
+                Note("If Apple refuses your sign-in, reset this and try once more.")
+                Button("Reset sign-in data") { if !model.busy { Task { await model.resetSignIn() } } }
+                    .buttonStyle(DarkButton())
+            }
+            Card {
+                Heading("Anisette server")
+                Note("Supplies the device details Apple expects at sign-in. It never gets your Apple ID or password.")
+                TextField("", text: $server, prompt: Text("https://…").foregroundStyle(Theme.muted))
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .darkField().accessibilityLabel("Anisette server address")
+                    .onSubmit { if URL(string: server)?.scheme == "https" { model.server = server } }
+                if server != Model.defaultServer {
                     Button("Use default") {
                         server = Model.defaultServer
                         model.server = server
                     }
-                } header: {
-                    Text("Anisette server")
-                    HelpText("Supplies the device details Apple expects at sign-in. It never gets your Apple ID or password.")
-                }
-                Section {
-                    Toggle("Replace old certificate", isOn: $replace)
-                        .onChange(of: replace) { _, now in
-                            if now != model.replaceCertificate { model.replaceCertificate = now }
-                        }
-                    HelpText("Turn on only if signing fails because you have too many certificates. Apps signed by SideStore, SideInstaller or other tools will stop opening until you reinstall them, and that can include Evergreen.")
-                }
-                Section {
-                    Button("Reset sign-in data") { Task { await model.resetSignIn() } }.disabled(model.busy)
+                    .buttonStyle(DarkButton())
                 }
             }
-            .navigationTitle("Settings")
-            .onAppear {
-                server = model.server
-                replace = model.replaceCertificate
+            Card {
+                Toggle(isOn: $replace) { Heading("Replace old certificate") }
+                    .tint(Theme.ember)
+                    .onChange(of: replace) { _, now in
+                        if now != model.replaceCertificate { model.replaceCertificate = now }
+                    }
+                Note("Leave this off unless signing fails because you have too many certificates. Your other sideloaded apps, and maybe Shadow, will stop opening until you reinstall them.")
             }
+            Note("Shadow \(version)").frame(maxWidth: .infinity)
+        }
+        .onAppear {
+            server = model.server
+            replace = model.replaceCertificate
         }
     }
 }

@@ -6,6 +6,7 @@ import Security
 /// and never copied to backups or other devices.
 final class Keychain: SecureStore, @unchecked Sendable {
     static let shared = Keychain()
+    /// The old name, kept so updates keep your sign-in and pairing.
     private let service = "Evergreen"
 
     private func query(_ key: String) -> [String: Any] {

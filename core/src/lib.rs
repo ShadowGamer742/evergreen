@@ -1,4 +1,4 @@
-//! Evergreen's engine. Every exported call blocks, so Swift runs them off the
+//! Shadow's engine. Every exported call blocks, so Swift runs them off the
 //! main thread.
 
 mod bundle;
@@ -41,6 +41,7 @@ use x509_cert::der::Encode;
 
 uniffi::setup_scaffolding!();
 
+/// The old name, kept so your existing certificate is found again.
 const MACHINE: &str = "Evergreen";
 const KEY_TUNNEL: &str = "tunnel_keys";
 const KEY_PAIRING: &str = "pairing_file";
@@ -259,7 +260,7 @@ impl Engine {
         })
     }
 
-    /// Contents of Evergreen.conf for the WireGuard app.
+    /// Contents of Shadow.conf for the WireGuard app.
     pub fn wireguard_config(&self) -> Result<String, CoreError> {
         Ok(self.keys()?.config())
     }
@@ -300,7 +301,7 @@ impl Engine {
         self.pairing().is_ok()
     }
 
-    /// Waits for Settings > Privacy & Security > Developer Mode > Pair with Evergreen.
+    /// Waits for Settings > Privacy & Security > Developer Mode > Pair with Shadow.
     pub fn pair(&self, host: Arc<dyn Host>) -> Result<(), CoreError> {
         let work = || async {
             let listener = tokio::net::TcpListener::bind(("::", 0))
@@ -308,7 +309,7 @@ impl Engine {
                 .map_err(|e| CoreError::new(format!("Couldn't wait for pairing: {e}")))?;
             let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
             let mut file = RpPairingFile::generate(device::HOST_NAME);
-            let info = PairableHostInfo::generate(device::HOST_NAME, "Mac17,7");
+            let info = PairableHostInfo::generate(device::SHOWN_NAME, "Mac17,7");
             let txt = info
                 .mdns_txt_records(&file.identifier)
                 .into_iter()
@@ -584,7 +585,7 @@ impl Engine {
 
 /// New profile must still allow a certificate the app was signed with.
 fn check_profile(data: &[u8], signed_with: &[String]) -> Result<(i64, Vec<String>), String> {
-    let profile = bundle::profile_plist(data).ok_or("Apple sent a profile Evergreen couldn't read.")?;
+    let profile = bundle::profile_plist(data).ok_or("Apple sent a profile Shadow couldn't read.")?;
     let expires = bundle::profile_expiry(&profile).ok_or("Apple sent a profile with no end date.")?;
     let certs = bundle::profile_certs(&profile);
     let kept: Vec<String> = certs.into_iter().filter(|c| signed_with.contains(c)).collect();
@@ -653,7 +654,7 @@ impl Engine {
     }
 }
 
-/// Reads Evergreen's own embedded.mobileprovision so it can refresh itself.
+/// Reads Shadow's own embedded.mobileprovision so it can refresh itself.
 #[uniffi::export]
 pub fn read_own_profile(path: String, bundle_id: String, name: String, version: String) -> Option<InstalledApp> {
     let profile = bundle::profile_plist(&std::fs::read(path).ok()?)?;

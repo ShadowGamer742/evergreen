@@ -1,4 +1,4 @@
-name: Build Evergreen
+name: Build Shadow
 on:
   push:
   workflow_dispatch:
@@ -18,8 +18,6 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - name: Unpack the project if it was uploaded as a zip
-        run: if [ -f Evergreen.zip ]; then unzip -qo Evergreen.zip -x '.github/*'; fi
       - name: Build the engine
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "18.0"
@@ -42,12 +40,71 @@ jobs:
         run: |
           mkdir Payload
           cp -R App/build/dd/Build/Products/Release-iphoneos/Evergreen.app Payload/
-          zip -qry Evergreen.ipa Payload
+          zip -qry Shadow.ipa Payload
       - name: Publish it under Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" --title "Evergreen build ${{ github.run_number }}" \
+          gh release create "$TAG" --title "Shadow build ${{ github.run_number }}" \
             --notes "Unsigned IPA. Install it with SideInstaller or SideStore." || true
-          gh release upload "$TAG" Evergreen.ipa --clobber
+          gh release upload "$TAG" Shadow.ipa --clobber
+
+  # Opens the app in a simulator with sample data and photographs each screen.
+  screens:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build for the simulator
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+          IPHONESIMULATOR_DEPLOYMENT_TARGET: "18.0"
+        run: |
+          if [ "$(uname -m)" = arm64 ]; then T=aarch64-apple-ios-sim; A=arm64; else T=x86_64-apple-ios; A=x86_64; fi
+          rustup update stable --no-self-update
+          rustup target add $T
+          (cd core && cargo rustc --locked --lib --crate-type staticlib --target $T)
+          mkdir -p App/build && cp core/target/$T/debug/libevergreen_core.a App/build/
+          brew install xcodegen
+          cd App && xcodegen generate
+          xcodebuild -project Evergreen.xcodeproj -scheme Evergreen -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
+            ARCHS=$A ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+      - name: Take screenshots
+        run: |
+          ID=$(xcrun simctl list devices available -j | python3 -c "
+          import sys, json
+          d = json.load(sys.stdin)['devices']
+          print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" App/build/dd/Build/Products/Debug-iphonesimulator/Evergreen.app
+          mkdir shots
+          shot() {
+            NAME=$1; shift
+            xcrun simctl terminate "$ID" app.evergreen.Evergreen 2>/dev/null || true
+            xcrun simctl launch "$ID" app.evergreen.Evergreen "$@"; sleep 9
+            xcrun simctl io "$ID" screenshot --type=png "shots/$NAME.png"
+          }
+          shot warmup -demo full -tab apps; sleep 15
+          shot apps -demo full -tab apps
+          shot low -demo low -tab apps
+          shot busy -demo busy -tab apps
+          shot empty -demo empty -tab apps
+          shot setup-new -demo empty -tab setup
+          shot setup-done -demo full -tab setup
+          shot settings -demo full -tab settings
+          xcrun simctl terminate "$ID" app.evergreen.Evergreen; sleep 2
+          xcrun simctl io "$ID" screenshot --type=png shots/home.png
+          rm shots/warmup.png; zip -qr shots.zip shots
+      - name: Publish the screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="screens-${{ github.run_number }}"
+          gh release create "$TAG" --prerelease --title "Screenshots ${{ github.run_number }}" --notes "Sample data." || true
+          gh release upload "$TAG" shots.zip --clobber

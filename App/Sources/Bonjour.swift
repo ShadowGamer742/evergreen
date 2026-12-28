@@ -1,7 +1,7 @@
 import Foundation
 import dnssd
 
-/// Announces Evergreen so Settings > Developer Mode can list "Pair with Evergreen".
+/// Announces Shadow so Settings > Developer Mode can list "Pair with Shadow".
 final class Bonjour {
     private var service: DNSServiceRef?
     private let queue = DispatchQueue(label: "evergreen.bonjour")
@@ -21,7 +21,7 @@ final class Bonjour {
                                port.bigEndian, UInt16(record.count), bytes.baseAddress, nil, nil)
         }
         guard status == 0, let service else {
-            return "iOS blocked the pairing announcement (\(status)). Allow Local Network for Evergreen in Settings, then try again."
+            return "iOS blocked the pairing announcement (\(status)). Allow Local Network for Shadow in Settings, then try again."
         }
         DNSServiceSetDispatchQueue(service, queue)
         return nil

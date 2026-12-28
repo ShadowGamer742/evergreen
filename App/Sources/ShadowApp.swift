@@ -3,7 +3,7 @@ import BackgroundTasks
 import SwiftUI
 
 @main
-struct EvergreenApp: App {
+struct ShadowApp: App {
     @StateObject private var model = Model.shared
     @Environment(\.scenePhase) private var phase
 
@@ -69,6 +69,6 @@ struct EvergreenShortcuts: AppShortcutsProvider {
         AppShortcut(intent: RefreshAllIntent(),
                     phrases: ["Refresh my apps with \(.applicationName)"],
                     shortTitle: "Refresh All Apps",
-                    systemImageName: "leaf.fill")
+                    systemImageName: "moon.fill")
     }
 }

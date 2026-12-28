@@ -15,7 +15,10 @@ use tokio::net::TcpStream;
 
 use crate::{CoreError, loopback};
 
+/// The old name, kept so existing pairings keep working.
 pub const HOST_NAME: &str = "Evergreen";
+/// What Settings shows: "Pair with Shadow".
+pub const SHOWN_NAME: &str = "Shadow";
 const PAIRING_PORT: u16 = 49152;
 
 pub struct Device {
@@ -46,7 +49,7 @@ pub async fn loopback_works() -> bool {
 pub async fn connect(pairing: &mut RpPairingFile) -> Result<Device, CoreError> {
     if !loopback_works().await {
         return Err(CoreError::new(
-            "The Evergreen tunnel isn't on. Open WireGuard, turn on Evergreen, then try again.",
+            "Your tunnel isn't on. Open WireGuard, switch it on, then try again.",
         ));
     }
     tokio::time::timeout(Duration::from_secs(25), open(pairing))
@@ -76,7 +79,7 @@ async fn open(pairing: &mut RpPairingFile) -> Result<Device, CoreError> {
         .await
         .map_err(|e| say("Couldn't secure the tunnel", e))?;
 
-    let bad = |_| CoreError::new("Your iPhone sent a tunnel address Evergreen couldn't read.");
+    let bad = |_| CoreError::new("Your iPhone sent a tunnel address Shadow couldn't read.");
     let ours: IpAddr = tunnel.info.client_address.parse().map_err(bad)?;
     let theirs: IpAddr = tunnel.info.server_address.parse().map_err(bad)?;
     let (rsd_port, mtu) = (tunnel.info.server_rsd_port, tunnel.info.mtu as usize);

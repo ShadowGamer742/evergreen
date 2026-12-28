@@ -1,7 +1,7 @@
 import AVFoundation
 
 /// iOS freezes apps a few seconds after you leave them. Pairing happens in
-/// Settings, so Evergreen plays silence until it's done.
+/// Settings, so Shadow plays silence until it's done.
 final class KeepAlive {
     private var player: AVAudioPlayer?
 

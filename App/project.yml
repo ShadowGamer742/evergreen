@@ -18,8 +18,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.evergreen.Evergreen
-        MARKETING_VERSION: "0.2.2"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "7"
         SWIFT_VERSION: "5.0"
         SWIFT_STRICT_CONCURRENCY: minimal
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/FFI
@@ -32,13 +32,15 @@ targets:
     info:
       path: build/Info.plist
       properties:
-        CFBundleDisplayName: Evergreen
+        CFBundleDisplayName: Shadow
+        CFBundleName: Shadow
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Sky }
+        UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSLocalNetworkUsageDescription: Evergreen connects to your own iPhone to pair, install and refresh apps.
+        NSLocalNetworkUsageDescription: Shadow connects to your own iPhone to pair, install and refresh apps.
         NSBonjourServices: [_remotepairing-pairable-host._tcp]
         UIBackgroundModes: [audio, fetch, processing]
         BGTaskSchedulerPermittedIdentifiers: [evergreen.refresh, evergreen.refresh.long]

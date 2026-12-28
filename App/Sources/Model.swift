@@ -67,6 +67,8 @@ final class Model: ObservableObject {
 
     @Published var apps: [TrackedApp] = []
     @Published var busy = false
+    /// Goes up when a job works, for the tap you feel.
+    @Published var finished = 0
     @Published var status = ""
     @Published var progress = 0.0
     @Published var alert: String?
@@ -92,6 +94,7 @@ final class Model: ObservableObject {
         trackSelf()
         paired = engine.isPaired()
         startTunnel()
+        showDemo()
     }
 
     // MARK: Settings
@@ -131,12 +134,13 @@ final class Model: ObservableObject {
     }
 
     func checkTunnel() async {
+        if demo { return }
         tunnelOn = (try? await work { $0.loopbackWorks() }) ?? false
     }
 
     func tunnelFile() -> URL? {
         do {
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Evergreen.conf")
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("Shadow.conf")
             try engine.wireguardConfig().write(to: url, atomically: true, encoding: .utf8)
             return url
         } catch {
@@ -157,7 +161,7 @@ final class Model: ObservableObject {
         do {
             try await work { try $0.pair(host: host) }
             paired = true
-            notify("Paired", "Your iPhone is paired. Go back to Evergreen.")
+            notify("Paired", "Your iPhone is paired. Go back to Shadow.")
         } catch {
             alert = describe(error)
         }
@@ -236,12 +240,17 @@ final class Model: ObservableObject {
     /// Shows one job at a time, with its errors.
     private func run(_ job: @escaping @MainActor () async throws -> Void) async {
         guard !busy, !pairing else {
-            alert = "Evergreen is already working on something."
+            alert = "Shadow is already working on something."
             return
         }
         busy = true
         progress = 0
-        do { try await job() } catch { alert = describe(error) }
+        do {
+            try await job()
+            finished += 1
+        } catch {
+            alert = describe(error)
+        }
         busy = false
         status = ""
     }
@@ -327,7 +336,7 @@ final class Model: ObservableObject {
 
     /// Used by Shortcuts and by iOS in the background.
     func refreshQuietly() async throws -> String {
-        guard !busy, !pairing else { throw PlainError(text: "Evergreen is already working on something.") }
+        guard !busy, !pairing else { throw PlainError(text: "Shadow is already working on something.") }
         busy = true
         defer { busy = false; status = "" }
         do {
@@ -388,12 +397,12 @@ final class Model: ObservableObject {
         scheduleReminder()
     }
 
-    /// Evergreen expires like everything else, so it keeps itself in the list.
+    /// Shadow expires like everything else, so it keeps itself in the list.
     private func trackSelf() {
         guard let id = Bundle.main.bundleIdentifier,
               let path = Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") else { return }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        guard let own = readOwnProfile(path: path, bundleId: id, name: "Evergreen", version: version) else { return }
+        guard let own = readOwnProfile(path: path, bundleId: id, name: "Shadow", version: version) else { return }
         var app = TrackedApp(own, ipaFile: nil, isSelf: true)
         // After a refresh the newer date is only in our own list.
         if let saved = apps.first(where: { $0.isSelf && $0.id == id }), saved.expires > app.expires {
@@ -427,7 +436,7 @@ final class Model: ObservableObject {
         guard wait > 60 else { return }
         let content = UNMutableNotificationContent()
         content.title = "Your apps expire tomorrow"
-        content.body = "Turn on Evergreen in WireGuard, then tap Refresh All."
+        content.body = "Turn on your tunnel in WireGuard, then tap Refresh all in Shadow."
         content.sound = .default
         center.add(UNNotificationRequest(
             identifier: "expiry", content: content,

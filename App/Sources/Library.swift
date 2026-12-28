@@ -37,6 +37,13 @@ struct TrackedApp: Codable, Identifiable, Equatable {
         return "\(hours / 24) days left"
     }
 
+    /// The same, split up for the big ring.
+    func shortTime(now: Date = Date()) -> (value: String, unit: String) {
+        let hours = Int(max(0, expires.timeIntervalSince(now)) / 3600)
+        if hours < 48 { return ("\(hours)", hours == 1 ? "hour" : "hours") }
+        return ("\(hours / 24)", "days")
+    }
+
     /// 1 = just refreshed, 0 = expired.
     func freshness(now: Date = Date()) -> Double {
         min(1, max(0, expires.timeIntervalSince(now) / (7 * 86400)))
@@ -50,7 +57,7 @@ struct Library {
     init(folder: URL? = nil) {
         self.folder = folder ?? FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Evergreen", isDirectory: true)
+            .appendingPathComponent("Evergreen" /* old name, kept for updates */, isDirectory: true)
         try? FileManager.default.createDirectory(at: self.folder, withIntermediateDirectories: true)
     }
 
