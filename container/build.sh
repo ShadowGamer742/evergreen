@@ -1,9 +1,9 @@
 #!/bin/bash
 # Builds the combined app. Usage: build.sh device|sim   -> out/<kind>/LiveContainer.app
 set -eo pipefail
-KIND=$1; ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
+KIND=$1; ARCH=arm64; ROOT=$(cd "$(dirname "$0")/.." && pwd); cd "$ROOT"
 if [ "$KIND" = device ]; then T=aarch64-apple-ios; SDK=iphoneos; PROFILE=release; FLAG=--release
-else T=aarch64-apple-ios-sim; SDK=iphonesimulator; PROFILE=debug; FLAG=; fi
+else [ "$(uname -m)" = arm64 ] && T=aarch64-apple-ios-sim || { T=x86_64-apple-ios; ARCH=x86_64; }; SDK=iphonesimulator; PROFILE=debug; FLAG=; fi
 
 if [ ! -d lc ]; then
   git clone -q https://github.com/LiveContainer/LiveContainer lc
@@ -18,9 +18,9 @@ mkdir -p App/build && cp core/target/$T/$PROFILE/libevergreen_core.a App/build/
 
 DD="$ROOT/dd-$KIND"
 (cd App && xcodegen generate && xcodebuild -project Evergreen.xcodeproj -scheme ShadowAddOn -configuration Release \
-  -sdk $SDK -derivedDataPath "$DD/shadow" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build)
+  -sdk $SDK -derivedDataPath "$DD/shadow" ARCHS=$ARCH ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build)
 xcodebuild -project lc/LiveContainer.xcodeproj -scheme LiveContainer -configuration Release \
-  -sdk $SDK -derivedDataPath "$DD/lc" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+  -sdk $SDK -derivedDataPath "$DD/lc" ARCHS=$ARCH ONLY_ACTIVE_ARCH=NO \
   CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
 
 APP="out/$KIND/LiveContainer.app"; rm -rf "out/$KIND"; mkdir -p "out/$KIND"

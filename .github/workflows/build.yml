@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [xcode-27, macos-26]
+        mac: [macos-26, macos-26-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
@@ -33,8 +33,8 @@ jobs:
         run: |
           N=${{ github.run_number }}; M=${{ matrix.mac }}
           gh release create "logs-$N" --prerelease --title "Logs $N" --notes "Build logs." || true
-          grep -E "error|warning: unre|BUILD|assert|Undefined|ld:" logs/ipa.txt | sort -u | head -150 > "errors-ipa-$M.txt" || true
-          tail -60 logs/ipa.txt >> "errors-ipa-$M.txt"
+          grep -E "error:|BUILD|assert|Undefined|ld:" logs/ipa.txt | sort -u | cut -c1-300 | head -150 > "errors-ipa-$M.txt" || true
+          tail -60 logs/ipa.txt | cut -c1-300 >> "errors-ipa-$M.txt"
           gh release upload "logs-$N" "errors-ipa-$M.txt" --clobber
           if [ -f Shadow.ipa ]; then
             gh release create "build-$N" --title "Shadow build $N" --notes "Unsigned IPA." || true
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [xcode-27, macos-26]
+        mac: [macos-latest, macos-26, xcode-27, macos-26-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
@@ -91,8 +91,8 @@ jobs:
         run: |
           N=${{ github.run_number }}; M=${{ matrix.mac }}
           gh release create "logs-$N" --prerelease --title "Logs $N" --notes "Build logs." || true
-          grep -E "error|BUILD|assert|Undefined|ld:" logs/sim.txt | sort -u | head -150 > "errors-sim-$M.txt" || true
-          tail -60 logs/sim.txt >> "errors-sim-$M.txt"
+          grep -E "error:|BUILD|assert|Undefined|ld:" logs/sim.txt | sort -u | cut -c1-300 | head -150 > "errors-sim-$M.txt" || true
+          tail -60 logs/sim.txt | cut -c1-300 >> "errors-sim-$M.txt"
           gh release upload "logs-$N" "errors-sim-$M.txt" --clobber
           [ -d shots ] && zip -qr "shots-$M.zip" shots && gh release upload "logs-$N" "shots-$M.zip" --clobber
           exit 0
